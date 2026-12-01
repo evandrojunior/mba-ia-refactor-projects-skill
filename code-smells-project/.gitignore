@@ -1,0 +1,13 @@
+# Artifacts / dependências
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Banco de dados SQLite gerado no boot
+*.db
+*.sqlite
+*.sqlite3
+
+# Segredos / ambiente
+.env

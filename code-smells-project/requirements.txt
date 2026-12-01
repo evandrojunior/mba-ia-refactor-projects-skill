@@ -1,2 +1,6 @@
+# Dependências da API da Loja.
+# Flask 3.x já puxa Werkzeug como dependência; declarado explicitamente porque
+# services/security_service.py usa `werkzeug.security` diretamente.
 flask==3.1.1
 flask-cors==5.0.1
+Werkzeug>=3.1
