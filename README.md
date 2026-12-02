@@ -135,3 +135,157 @@ Minhas respostas para o projeto
   - Severidade: LOW
   - Descrição: O método to_dict() do model User inclui o campo password, expondo o hash MD5 nas respostas JSON dos endpoints.
   - Impacto: Exposição desnecessária de dados sensíveis (mesmo hasheados).
+
+## Construção da Skill
+
+### Decisões de Design
+
+A skill `refactor-arch` foi projetada com três princípios centrais:
+
+- **Fluxo sequencial em 3 fases com gate obrigatório.** A execução segue estritamente Fase 1 (Análise, read-only) → Fase 2 (Auditoria, read-only + pausa para confirmação) → Fase 3 (Refatoração + validação). O gate na Fase 2 é inegociável: a skill nunca cria, modifica ou apaga um arquivo antes de o humano revisar o relatório e confirmar explicitamente.
+- **Carga progressiva de referências.** O `SKILL.md` não contém todo o conhecimento de domínio embutido. Em vez disso, ele instrui o agente a carregar apenas os arquivos de referência relevantes para a fase atual: `project-analysis.md` na Fase 1, `anti-patterns-catalog.md` na Fase 2, e `mvc-guidelines.md` + `refactoring-playbook.md` na Fase 3. Isso mantém o contexto do agente enxuto e direcionado.
+- **Estrutura de referência modular.** Os 5 arquivos de referência são autocontidos e independentes:
+  - `project-analysis.md` — heurísticas para detecção de linguagem, framework, banco de dados, domínio e mapeamento de arquitetura.
+  - `anti-patterns-catalog.md` — 15 anti-patterns com sinais de detecção concretos, severidade e remediação, cobrindo segurança, MVC/SOLID, performance, qualidade e APIs obsoletas.
+  - `report-template.md` — formato exato dos blocos de saída da Fase 1, 2 e 3 (headings, estrutura de cada finding).
+  - `mvc-guidelines.md` — regras das camadas MVC alvo, responsabilidades de cada camada e estratégias de adaptação (monólito vs. projeto parcialmente organizado).
+  - `refactoring-playbook.md` — 12 padrões de transformação concretos com exemplos de código antes/depois.
+
+### Anti-patterns no Catálogo
+
+O catálogo inclui **15 anti-patterns** distribuídos por severidade:
+
+| Severidade | Quantidade | Exemplos |
+|---|---|---|
+| CRITICAL | 4 | SQL Injection / Execução de SQL arbitrário, Hardcoded Credentials / Secret Exposure, Missing Auth / Fake Auth, God Class / God Module |
+| HIGH | 4 | Insecure Password Storage, Fat Controllers / Business Logic in Routes, Tight Coupling / Global Mutable State, Missing Transactions / Referential Integrity |
+| MEDIUM | 4 | N+1 Query Bottleneck, Deprecated APIs, Decentralized / Swallowed Error Handling, Code Duplication / Missing Validation |
+| LOW | 3 | Magic Numbers, Poor Naming, Dead Code / Unused Imports |
+
+### Agnosticidade de Tecnologia
+
+A skill é agnóstica de tecnologia por meio de três mecanismos:
+
+1. **Detecção dinâmica na Fase 1.** O agente lê os manifests (`requirements.txt`, `package.json`, `go.mod`, etc.) e inspeciona os arquivos-fonte para identificar linguagem, framework e arquitetura — nunca assume nada antes.
+2. **Padrões de referência multi-idioma.** O `anti-patterns-catalog.md` e o `refactoring-playbook.md` incluem exemplos em Python (Flask/SQLAlchemy) e Node.js (Express/sqlite3), além de padrões genéricos (transações, DI, validação) que se aplicam a qualquer stack.
+3. **Estrutura de refatoração adaptável.** A Fase 3 não impõe uma estrutura fixa; ela define as *responsabilidades* de cada camada (config, models, controllers, views, services, middlewares) e deixa o agente adaptar os nomes de diretórios e idiomas à stack detectada.
+
+### Desafios Encontrados e Como Resolveu
+
+- **Projeto com migração parcial.** O `code-smells-project` tinha uma camada MVC nova (models, controllers, views, services, middlewares) escrita mas **não conectada** — o `app.py` ainda importava do monólito legado (`controllers.py`, `models.py`, `database.py`). A skill precisou detectar que os módulos novos existiam mas não estavam wirados, e a refatoração precisou conectar-os (não criá-los do zero). A `project-analysis.md` inclui heurística para "half-migration broken" (arquivos novos sem imports ativos).
+- **Shadowing de módulo.** O pacote `database/` (com `__init__.py` vazio) sombreamento o módulo `database.py`, causando `ImportError`. A refatoração resolveu isso reexportando a API pública em `database/__init__.py` a partir de `database/db.py` e removendo o módulo flat legado.
+- **Preservar contratos externos.** A refatoração precisou manter os paths HTTP, métodos e status codes originais (exceto a backdoor `POST /admin/query`, que foi removida por ser uma vulnerabilidade crítica). O `SKILL.md` inclui a regra "Preserve External Contracts" e o `refactoring-playbook.md` tem um padrão específico para "remover endpoint vulnerável com documentação".
+
+## Resultados
+
+### Resumo dos Relatórios de Auditoria
+
+| Projeto | Stack | CRITICAL | HIGH | MEDIUM | LOW | Total |
+|---|---|---|---|---|---|---|
+| code-smells-project | Python / Flask 3.1 | 5 | 7 | 6 | 5 | **23** |
+| ecommerce-api-legacy | Node.js / Express | — | — | — | — | *pendente* |
+| task-manager-api | Python / Flask (SQLAlchemy) | — | — | — | — | *pendente* |
+
+> As colunas de `ecommerce-api-legacy` e `task-manager-api` serão preenchidas após a execução da skill nesses projetos.
+
+### Comparação Antes/Depois — code-smells-project
+
+**Antes (monólito legado + camada MVC não conectada):**
+```text
+app.py                # 146 linhas — roteamento + admin + health + DB singleton
+controllers.py        # 292 linhas — CRUD + validação + DB + notificações (fat controller)
+models.py             # 314 linhas — SQL + regra + formatação + seed (god module)
+database.py           #  86 linhas — singleton global mutável + schema + seed
+```
+
+**Depois (MVC completo, ~3.400 LOC em camadas):**
+```text
+app.py                        # 58 linhas — composition root (create_app)
+config/settings.py            # 64 linhas — env vars + constantes de negócio
+database/db.py                # 113 linhas — conexão por request, schema + seed (hash)
+models/produto_model.py       # 107 linhas — repositório parametrizado, sem N+1
+models/usuario_model.py       # 82 linhas  — hash, DTO sem senha
+models/pedido_model.py        # 103 linhas — LEFT JOIN, transação, cancelamento
+models/relatorio_model.py     # 33 linhas  — agregação com tiers de desconto
+controllers/                  # 4 arquivos — orquestração fina por domínio
+views/                        # 6 arquivos — blueprints + envelope JSON
+services/                     # 3 arquivos — security (HMAC), validation, notification
+middlewares/                  # 3 arquivos — errors, error_handler, auth guards
+```
+
+### Checklist de Validação — code-smells-project
+
+#### Fase 1 — Análise
+- [x] Linguagem detectada corretamente → Python 3.9.6
+- [x] Framework detectado corretamente → Flask 3.1.1 + flask-cors 5.0.1
+- [x] Domínio descrito corretamente → API de E-commerce (produtos, usuários, pedidos, relatórios)
+- [x] Número de arquivos analisados condiz com a realidade → 12 arquivos Python substantivos
+
+#### Fase 2 — Auditoria
+- [x] Relatório segue o template definido nos arquivos de referência
+- [x] Cada finding tem arquivo e linhas exatos
+- [x] Findings ordenados por severidade (CRITICAL → LOW)
+- [x] Mínimo de 5 findings identificados → 23 findings
+- [x] Detecção de APIs deprecated incluída (werkzeug transitivo, `datetime.utcnow()` no catálogo)
+- [x] Skill pausa e pede confirmação antes da Fase 3
+
+#### Fase 3 — Refatoração
+- [x] Estrutura de diretórios segue padrão MVC
+- [x] Configuração extraída para módulo de config (sem hardcoded)
+- [x] Models criados para abstrair dados
+- [x] Views/Routes separadas para roteamento
+- [x] Controllers concentram o fluxo da aplicação
+- [x] Error handling centralizado
+- [x] Entry point claro (`app.py` como composition root)
+- [x] Aplicação inicia sem erros
+- [x] Endpoints originais respondem corretamente
+
+### Observações sobre Comportamento em Stacks Diferentes
+
+- **Monólito completo (code-smells-project):** a skill identificou 23 findings, incluindo a detecção de que a camada MVC nova já existia mas não estava conectada — um perfil "half-migration broken" que exige reconciliação em vez de recriação.
+- **Projetos 2 e 3:** a execução da skill nos projetos `ecommerce-api-legacy` (Node.js/Express) e `task-manager-api` (Python/Flask com organização parcial) está pendente. Os relatórios `audit-project-2.md` e `audit-project-3.md` serão gerados quando a skill for executada neles.
+
+## Como Executar
+
+### Pré-requisitos
+
+- **Ferramenta:** Qwen Code (ou Claude Code / Gemini CLI / OpenAI Codex) instalada e configurada.
+- **Python:** 3.9+ com virtualenv para os projetos Python.
+- **Node.js:** 18+ com npm para o projeto Node.js.
+
+### Comandos
+
+```bash
+# Projeto 1 — code-smells-project (Python/Flask)
+cd code-smells-project
+qwen "/refactor-arch"
+
+# Projeto 2 — ecommerce-api-legacy (Node.js/Express)
+cd ../ecommerce-api-legacy
+qwen "/refactor-arch"
+
+# Projeto 3 — task-manager-api (Python/Flask)
+cd ../task-manager-api
+qwen "/refactor-arch"
+```
+
+> Se estiver usando Claude Code, substitua `qwen` por `claude`. Para Gemini CLI ou Codex, use o comando equivalente à invocação de skills na ferramenta escolhida.
+
+### Como Validar
+
+1. **Após a Fase 2**, confira que o relatório contém pelo menos 5 findings, com arquivo e linha exatos, ordenados por severidade.
+2. **Confirme a Fase 3** e aguarde a execução da refatoração.
+3. **Verifique a saída da Fase 3:** a aplicação deve iniciar sem erros e todos os endpoints originais devem responder corretamente.
+4. **Salve o relatório** da Fase 2 em `reports/audit-project-{N}.md` no nível raiz do repositório.
+5. **Comite o código refatorado** de cada projeto no repositório.
+
+### Verificação Rápida (code-smells-project)
+
+```bash
+cd code-smells-project
+python app.py
+# Em outro terminal:
+curl http://127.0.0.1:5000/health
+curl http://127.0.0.1:5000/produtos
+curl -X POST http://127.0.0.1:5000/login -H "Content-Type: application/json" -d '{"email":"admin@loja.com","senha":"admin123"}'
+```
