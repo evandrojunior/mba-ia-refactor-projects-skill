@@ -1,6 +1,7 @@
 @baseUrl = http://localhost:3000
+@adminToken = dev_admin_token
 
-### Checkout - sucesso
+### Checkout - sucesso (novo usuário, cartão VISA 4...)
 POST {{baseUrl}}/api/checkout
 Content-Type: application/json
 
@@ -12,20 +13,22 @@ Content-Type: application/json
   "card": "4111222233334444"
 }
 
-### Checkout - pagamento recusado
+### Checkout - pagamento recusado (cartão não-VISA 5...)
 POST {{baseUrl}}/api/checkout
 Content-Type: application/json
 
 {
   "usr": "João",
   "eml": "joao@teste.com",
-  "pwd": "123",
+  "pwd": "senha123",
   "c_id": 1,
   "card": "5111222233334444"
 }
 
-### Relatório financeiro administrativo
+### Relatório financeiro administrativo (requer token Bearer)
 GET {{baseUrl}}/api/admin/financial-report
+Authorization: Bearer {{adminToken}}
 
-### Deletar usuário
+### Deletar usuário (requer token Bearer; remove em cascata matrículas e pagamentos)
 DELETE {{baseUrl}}/api/users/1
+Authorization: Bearer {{adminToken}}
