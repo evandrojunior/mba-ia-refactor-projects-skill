@@ -183,10 +183,10 @@ A skill é agnóstica de tecnologia por meio de três mecanismos:
 | Projeto | Stack | CRITICAL | HIGH | MEDIUM | LOW | Total |
 |---|---|---|---|---|---|---|
 | code-smells-project | Python / Flask 3.1 | 5 | 7 | 6 | 5 | **23** |
-| ecommerce-api-legacy | Node.js / Express | — | — | — | — | *pendente* |
+| ecommerce-api-legacy | Node.js / Express 4.18.2 | 3 | 4 | 4 | 3 | **14** |
 | task-manager-api | Python / Flask (SQLAlchemy) | — | — | — | — | *pendente* |
 
-> As colunas de `ecommerce-api-legacy` e `task-manager-api` serão preenchidas após a execução da skill nesses projetos.
+> As colunas de `task-manager-api` serão preenchidas após a execução da skill nesse projeto.
 
 ### Comparação Antes/Depois — code-smells-project
 
@@ -240,10 +240,75 @@ middlewares/                  # 3 arquivos — errors, error_handler, auth guard
 - [x] Aplicação inicia sem erros
 - [x] Endpoints originais respondem corretamente
 
+### Comparação Antes/Depois — ecommerce-api-legacy
+
+**Antes (God Class legado + config util, ~180 LOC em 3 arquivos):**
+```text
+src/AppManager.js   # 141 linhas — God Class: conexão + todas as rotas + SQL raw + regra + validação + formatação
+src/utils.js        #  25 linhas — config hardcoded + badCrypto (hash inseguro customizado)
+src/app.js          #  14 linhas — entry point com banco e seed inline
+```
+
+**Depois (MVC completo, ~740 LOC em 23 arquivos):**
+```text
+src/app.js                       #  94 linhas — composition root (createApp)
+src/config/index.js              #  34 linhas — env vars + constantes de negócio
+src/database/db.js               # 125 linhas — conexão injetada, schema + seed (hash seguro)
+src/middlewares/appError.js      #  11 linhas — classe de erro de aplicação
+src/middlewares/errorHandler.js  #  19 linhas — error handler + notFound centralizados
+src/middlewares/authGuard.js     #  16 linhas — guard de token Bearer (admin/destrutivo)
+src/models/                      #  5 arquivos — repositórios por entidade (user, course, enrollment, payment, auditLog)
+src/services/                    #  5 arquivos — auth (scrypt), payment, checkout (transação), report, logger
+src/controllers/                 #  3 arquivos — orquestração fina (checkout, report, user)
+src/views/                       #  4 arquivos — rotas finas (HTTP → controller) + envelope JSON
+```
+
+### Checklist de Validação — ecommerce-api-legacy
+
+#### Fase 1 — Análise
+- [x] Linguagem detectada corretamente → JavaScript / Node.js
+- [x] Framework detectado corretamente → Express 4.18.2 + sqlite3 5.1.6
+- [x] Domínio descrito corretamente → API de LMS/E-commerce com fluxo de checkout
+- [x] Número de arquivos analisados condiz com a realidade → 3 arquivos JS substantivos (+ `api.http`)
+
+#### Fase 2 — Auditoria
+- [x] Relatório segue o template definido nos arquivos de referência
+- [x] Cada finding tem arquivo e linhas exatos
+- [x] Findings ordenados por severidade (CRITICAL → LOW)
+- [x] Mínimo de 5 findings identificados → 14 findings
+- [x] Detecção de APIs deprecated incluída (callback hell / error-first do `sqlite3`)
+- [x] Skill pausa e pede confirmação antes da Fase 3
+
+#### Fase 3 — Refatoração
+- [x] Estrutura de diretórios segue padrão MVC
+- [x] Configuração extraída para módulo de config (sem hardcoded — env vars com defaults de dev)
+- [x] Models criados para abstrair dados
+- [x] Views/Routes separadas para roteamento
+- [x] Controllers concentram o fluxo da aplicação
+- [x] Error handling centralizado
+- [x] Entry point claro (`app.js` como composition root)
+- [x] Aplicação inicia sem erros
+- [x] Endpoints originais respondem corretamente
+
+### Logs de Validação — ecommerce-api-legacy
+
+```text
+# Boot + endpoints após refatoração (npm start / node src/app.js)
+[INFO] ecommerce-api-legacy rodando na porta 3998
+[INFO] Processando checkout { card: '****1111' }        # nº de cartão mascarado nos logs
+
+POST /api/checkout   { cardNumber: '4111...', courseId: 1 }  → 200 {"msg":"Sucesso","enrollment_id":2}
+POST /api/checkout   { cardNumber: '5111...', courseId: 1 }  → 400 {"error":"Pagamento recusado"}
+GET  /api/admin/financial-report (sem token)            → 401 {"error":"Não autorizado"}
+GET  /api/admin/financial-report (com Bearer token)     → 200 [ { "course":"Clean Architecture", "revenue":997, ... } ]
+DELETE /api/users/:id (sem token)                       → 401 {"error":"Não autorizado"}
+```
+
 ### Observações sobre Comportamento em Stacks Diferentes
 
 - **Monólito completo (code-smells-project):** a skill identificou 23 findings, incluindo a detecção de que a camada MVC nova já existia mas não estava conectada — um perfil "half-migration broken" que exige reconciliação em vez de recriação.
-- **Projetos 2 e 3:** a execução da skill nos projetos `ecommerce-api-legacy` (Node.js/Express) e `task-manager-api` (Python/Flask com organização parcial) está pendente. Os relatórios `audit-project-2.md` e `audit-project-3.md` serão gerados quando a skill for executada neles.
+- **God Class em outra stack (ecommerce-api-legacy, Node.js/Express):** a skill detectou o mesmo perfil de "God Class" do projeto 1, mas em JavaScript. A Fase 3 se adaptou à stack: transformou o *callback hell* (`sqlite3` error-first, 4 níveis aninhados) em `async/await` centralizado em repositórios; substituiu o `badCrypto` por uma KDF salteada (`node:crypto scryptSync` + `timingSafeEqual`); moveu todas as credenciais para env vars com defaults de desenvolvimento documentados; e adicionou transação atômica + `foreign keys` + guard de token Bearer nos endpoints admin/destrutivos — sem quebrar o contrato HTTP original. Isso prova que a skill é agnóstica de tecnologia (14 findings, aplicação validada rodando).
+- **Projeto 3 (task-manager-api):** a execução da skill no `task-manager-api` (Python/Flask com organização parcial) está pendente. O relatório `audit-project-3.md` será gerado quando a skill for executada nele.
 
 ## Como Executar
 
