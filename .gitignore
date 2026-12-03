@@ -12,3 +12,5 @@ venv/
 instance/
 
 */.qwen/tmp/*
+
+**/.DS_Store
