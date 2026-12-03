@@ -173,6 +173,7 @@ A skill é agnóstica de tecnologia por meio de três mecanismos:
 ### Desafios Encontrados e Como Resolveu
 
 - **Projeto com migração parcial.** O `code-smells-project` tinha uma camada MVC nova (models, controllers, views, services, middlewares) escrita mas **não conectada** — o `app.py` ainda importava do monólito legado (`controllers.py`, `models.py`, `database.py`). A skill precisou detectar que os módulos novos existiam mas não estavam wirados, e a refatoração precisou conectar-os (não criá-los do zero). A `project-analysis.md` inclui heurística para "half-migration broken" (arquivos novos sem imports ativos).
+- **God Controllers em projeto "organizado" (task-manager-api).** O `task-manager-api` já possuía `models/`, `routes/`, `services/`, `utils/` — mas os blueprints `routes/` (733 linhas totais) funcionavam como God Controllers com ORM, validação, hashing e regra de negócio embutidos. A skill detectou que a "organização em pastas" não equivalia a MVC — a Fase 3 precisou **extrair** a lógica dos blueprints para `controllers/` e **conectar** os `services/` existentes (que estavam parcialmente desconectados, como `notification_service.py` com credenciais hardcoded e `utils/helpers.py` majoritariamente morto). A `mvc-guidelines.md` inclui a estratégia "parcialmente camadas, porém quebrado": reconciliar e elevar as camadas existentes em vez de recriar do zero.
 - **Shadowing de módulo.** O pacote `database/` (com `__init__.py` vazio) sombreamento o módulo `database.py`, causando `ImportError`. A refatoração resolveu isso reexportando a API pública em `database/__init__.py` a partir de `database/db.py` e removendo o módulo flat legado.
 - **Preservar contratos externos.** A refatoração precisou manter os paths HTTP, métodos e status codes originais (exceto a backdoor `POST /admin/query`, que foi removida por ser uma vulnerabilidade crítica). O `SKILL.md` inclui a regra "Preserve External Contracts" e o `refactoring-playbook.md` tem um padrão específico para "remover endpoint vulnerável com documentação".
 
@@ -184,9 +185,7 @@ A skill é agnóstica de tecnologia por meio de três mecanismos:
 |---|---|---|---|---|---|---|
 | code-smells-project | Python / Flask 3.1 | 5 | 7 | 6 | 5 | **23** |
 | ecommerce-api-legacy | Node.js / Express 4.18.2 | 3 | 4 | 4 | 3 | **14** |
-| task-manager-api | Python / Flask (SQLAlchemy) | — | — | — | — | *pendente* |
-
-> As colunas de `task-manager-api` serão preenchidas após a execução da skill nesse projeto.
+| task-manager-api | Python / Flask 3.0.0 (SQLAlchemy) | 4 | 4 | 4 | 3 | **15** |
 
 ### Comparação Antes/Depois — code-smells-project
 
@@ -304,11 +303,117 @@ GET  /api/admin/financial-report (com Bearer token)     → 200 [ { "course":"Cl
 DELETE /api/users/:id (sem token)                       → 401 {"error":"Não autorizado"}
 ```
 
+### Comparação Antes/Depois — task-manager-api
+
+**Antes (parcialmente camadas mas com God Controllers + vulnerabilidades, ~1152 LOC em 11 arquivos):**
+```text
+app.py                          #  34 linhas — config hardcoded (SECRET_KEY, DB_URI, debug=True, host=0.0.0.0)
+database.py                     #   3 linhas — singleton global `db = SQLAlchemy()`, sem FK pragma
+models/user.py                  #  38 linhas — MD5 sem sal, password vazada no to_dict()
+models/task.py                  #  60 linhas — FKs sem ondelete, datetime.utcnow() deprecated
+models/category.py              #  21 linhas
+routes/task_routes.py           # 299 linhas — God Controller: ORM + validação + regra + N+1 + print
+routes/user_routes.py           # 211 linhas — God Controller: ORM + hash MD5 inline + token falso
+routes/report_routes.py         # 223 linhas — God Controller: agregação N+1 + validação inline
+services/notification_service.py#  48 linhas — SMTP credentials hardcoded, print em vez de logging
+utils/helpers.py                # 116 linhas — código morto, imports não usados, regex duplicada
+seed.py                         #  99 linhas
+```
+
+**Depois (MVC completo com config/controllers/middlewares, ~1326 LOC em 25 arquivos):**
+```text
+app.py                          #  64 linhas — composition root (create_app factory)
+.env.example                    #  17 linhas — documentação de variáveis de ambiente
+config/settings.py              #  42 linhas — env vars + constantes de negócio (sem hardcoded)
+database/__init__.py            #  34 linhas — SQLAlchemy + PRAGMA foreign_keys=ON (connect listener)
+models/user.py                  #  37 linhas — pbkdf2:sha256 via werkzeug, to_dict() sem password
+models/task.py                  #  44 linhas — FK ondelete CASCADE/SET NULL, is_overdue() DRY
+models/category.py              #  21 linhas
+models/__init__.py              #   3 linhas — registra ORM models
+routes/task_routes.py           #  60 linhas — blueprint fino → TaskController
+routes/user_routes.py           #  58 linhas — blueprint fino → UserController + @requires_admin
+routes/report_routes.py         #  50 linhas — blueprint fino → ReportController + @requires_admin
+routes/__init__.py              #   1 linha
+controllers/task_controller.py  # 200 linhas — orquestração CRUD + joinedload (elimina N+1)
+controllers/user_controller.py  # 153 linhas — auth, validação, registro
+controllers/report_controller.py#  64 linhas — delega para ReportService
+controllers/__init__.py         #   1 linha
+services/auth_service.py        #  34 linhas — HMAC token generation + verification
+services/notification_service.py#  65 linhas — SMTP via config, logging estruturado
+services/report_service.py      # 163 linhas — agregação com joinedload/subqueryload (elimina N+1)
+services/__init__.py            #   1 linha
+middlewares/auth_middleware.py  #  44 linhas — @requires_auth / @requires_admin guards
+middlewares/error_handler.py    #  26 linhas — centralized AppError → HTTP mapping
+middlewares/__init__.py         #   1 linha
+utils/exceptions.py             #  33 linhas — typed errors (ValidationError, UnauthorizedError, etc.)
+utils/time.py                   #  13 linhas — utc_now() (single source, sem datetime.utcnow())
+utils/__init__.py               #   1 linha
+seed.py                         # 112 linhas — modernizado com SQLAlchemy 2.0 delete() API
+```
+
+**Destaques da refatoração:**
+- Rotas reduzidas de **733 → 168 linhas** (77% de redução) ao extrair lógica para `controllers/`
+- `utils/helpers.py` (116 linhas, majoritariamente código morto) eliminado — funcionalidades úteis redistribuídas para `config/settings.py` (constantes) e `utils/exceptions.py` + `utils/time.py`
+- `database.py` (3 linhas, sem FK) substituído por `database/__init__.py` (34 linhas, com `PRAGMA foreign_keys=ON`)
+- Adicionados `config/`, `controllers/`, `middlewares/`, `services/auth_service.py`, `services/report_service.py`
+- `requirements.txt` reduzido: `marshmallow` e `requests` (nunca importados) removidos
+- `python-dotenv` agora efetivamente carregado em `config/settings.py`
+
+### Checklist de Validação — task-manager-api
+
+#### Fase 1 — Análise
+- [x] Linguagem detectada corretamente → Python 3.9.6
+- [x] Framework detectado corretamente → Flask 3.0.0 + Flask-SQLAlchemy 3.1.1 + Flask-CORS 4.0.0
+- [x] Domínio descrito corretamente → API de Task Manager (tasks, users, categories) + relatórios/notificações
+- [x] Número de arquivos analisados condiz com a realidade → 15 arquivos Python substantivos | 1158 LOC
+
+#### Fase 2 — Auditoria
+- [x] Relatório segue o template definido nos arquivos de referência
+- [x] Cada finding tem arquivo e linhas exatos
+- [x] Findings ordenados por severidade (CRITICAL → LOW)
+- [x] Mínimo de 5 findings identificados → 15 findings
+- [x] Detecção de APIs deprecated incluída (`datetime.utcnow()`, `Model.query.get()`, `type() == list`)
+- [x] Skill pausa e pede confirmação antes da Fase 3
+
+#### Fase 3 — Refatoração
+- [x] Estrutura de diretórios segue padrão MVC
+- [x] Configuração extraída para módulo de config (sem hardcoded — `.env.example` + env vars)
+- [x] Models criados para abstrair dados (FKs com `ondelete`, `to_dict()` sem password)
+- [x] Views/Routes separadas para roteamento (blueprints finos, zero SQL)
+- [x] Controllers concentram o fluxo da aplicação
+- [x] Error handling centralizado (`middlewares/error_handler.py` + `utils/exceptions.py`)
+- [x] Entry point claro (`app.py` como composition root via `create_app()`)
+- [x] Aplicação inicia sem erros
+- [x] Endpoints originais respondem corretamente
+
+### Logs de Validação — task-manager-api
+
+```text
+# Boot + seed + endpoints após refatoração
+$ python seed.py
+Seed concluído com sucesso!
+  3 usuários
+  4 categorias
+  10 tasks
+
+$ python -c "from app import create_app; app = create_app()"
+✓ App boot successful
+
+GET  /health             → 200 {"status":"ok","timestamp":"2026-12-03 03:15:49.002645"}
+GET  /tasks              → 200 (10 items, includes user_name, category_name, overdue)
+GET  /users              → 200 (3 items, password NOT in payload ✓)
+GET  /categories         → 200 (4 items, with task_count via subqueryload)
+GET  /reports/summary    → 200 (aggregated stats with user_productivity)
+POST /login              → 200 {"message":"Login realizado com sucesso","user":{...},"token":"1:9d9d3c..."}
+DELETE /users/2 (admin)  → 200 {"message":"Usuário deletado com sucesso"}
+DELETE /users/3 (no token)→ 401 {"error":"Token de autenticação ausente"}
+```
+
 ### Observações sobre Comportamento em Stacks Diferentes
 
 - **Monólito completo (code-smells-project):** a skill identificou 23 findings, incluindo a detecção de que a camada MVC nova já existia mas não estava conectada — um perfil "half-migration broken" que exige reconciliação em vez de recriação.
 - **God Class em outra stack (ecommerce-api-legacy, Node.js/Express):** a skill detectou o mesmo perfil de "God Class" do projeto 1, mas em JavaScript. A Fase 3 se adaptou à stack: transformou o *callback hell* (`sqlite3` error-first, 4 níveis aninhados) em `async/await` centralizado em repositórios; substituiu o `badCrypto` por uma KDF salteada (`node:crypto scryptSync` + `timingSafeEqual`); moveu todas as credenciais para env vars com defaults de desenvolvimento documentados; e adicionou transação atômica + `foreign keys` + guard de token Bearer nos endpoints admin/destrutivos — sem quebrar o contrato HTTP original. Isso prova que a skill é agnóstica de tecnologia (14 findings, aplicação validada rodando).
-- **Projeto 3 (task-manager-api):** a execução da skill no `task-manager-api` (Python/Flask com organização parcial) está pendente. O relatório `audit-project-3.md` será gerado quando a skill for executada nele.
+- **Projeto parcialmente organizado (task-manager-api, Python/Flask):** a skill detectou 15 findings mesmo em um projeto que já possuía separação `models/routes/services/utils`. O ponto crítico: os "routes" funcionavam como **God Controllers** (299+211+223 = 733 linhas com ORM, validação, hashing e regra de negócio embutidos), e `services/` e `utils/` existiam mas estavam parcialmente desconectados (`helpers.py` com 116 linhas majoritariamente mortas, `notification_service.py` com credenciais hardcoded). A Fase 3 se adaptou ao perfil "parcialmente camadas, porém quebrado": em vez de recriar a estrutura do zero, **extraiu** a lógica dos blueprints gordos para `controllers/` (reduzindo as rotas de 733→168 linhas), **conectou** `config/settings.py` (env vars + `.env.example`), **substituiu** MD5 por `pbkdf2:sha256` (werkzeug), **eliminou** a exposição do hash no `to_dict()`, **adicionou** `middlewares/auth_middleware.py` com guards `@requires_admin` nas rotas destrutivas, **habilitou** `PRAGMA foreign_keys=ON` com `ondelete` policies nos FKs, **substituiu** `datetime.utcnow()` por `utils/time.py` e `Model.query.get()` por `db.session.get()`, **resolveu** os N+1 com `joinedload`/`subqueryload`, **centralizou** o tratamento de erros, **removeu** `marshmallow`/`requests` não usados e **modernizou** o `seed.py` com a API de delete do SQLAlchemy 2.0. A aplicação sobe sem erros e todos os endpoints respondem corretamente com autenticação funcional.
 
 ## Como Executar
 
@@ -353,4 +458,45 @@ python app.py
 curl http://127.0.0.1:5000/health
 curl http://127.0.0.1:5000/produtos
 curl -X POST http://127.0.0.1:5000/login -H "Content-Type: application/json" -d '{"email":"admin@loja.com","senha":"admin123"}'
+```
+
+### Verificação Rápida (ecommerce-api-legacy)
+
+```bash
+cd ecommerce-api-legacy
+npm install
+npm start
+# Em outro terminal:
+
+# Checkout com sucesso (cartão VISA, prefixo "4")
+curl -X POST http://localhost:3000/api/checkout -H "Content-Type: application/json" -d '{"usr":"Guilherme","eml":"gui@fullcycle.com.br","pwd":"senhaforte","c_id":2,"card":"4111222233334444"}'
+# -> 200 { "msg": "Sucesso", "enrollment_id": 2 }
+
+# Checkout com pagamento recusado (cartão não-VISA, prefixo "5")
+curl -X POST http://localhost:3000/api/checkout -H "Content-Type: application/json" -d '{"usr":"João","eml":"joao@teste.com","pwd":"senha123","c_id":1,"card":"5111222233334444"}'
+# -> 400 { "error": "Pagamento recusado" }
+
+# Relatório financeiro exige Bearer token (padrão de dev: dev_admin_token)
+curl http://localhost:3000/api/admin/financial-report
+# -> 401 { "error": "Não autorizado" }
+curl http://localhost:3000/api/admin/financial-report -H "Authorization: Bearer dev_admin_token"
+# -> 200 [ { "course": "Clean Architecture", "revenue": 997, "students": [ ... ] } ]
+
+# Deletar usuário exige Bearer token; a remoção cascata em matrículas/pagamentos
+curl -X DELETE http://localhost:3000/api/users/1 -H "Authorization: Bearer dev_admin_token"
+# -> 200 { "msg": "Usuário deletado. Matrículas e pagamentos foram removidos em cascata.", "deleted_user_id": 1 }
+```
+
+### Verificação Rápida (task-manager-api)
+
+```bash
+cd task-manager-api
+pip install -r requirements.txt
+python seed.py
+python app.py
+# Em outro terminal:
+curl http://127.0.0.1:5000/health
+curl http://127.0.0.1:5000/tasks
+curl http://127.0.0.1:5000/users
+curl -X POST http://127.0.0.1:5000/login -H "Content-Type: application/json" -d '{"email":"joao@email.com","password":"1234"}'
 ```
