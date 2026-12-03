@@ -239,6 +239,41 @@ middlewares/                  # 3 arquivos — errors, error_handler, auth guard
 - [x] Aplicação inicia sem erros
 - [x] Endpoints originais respondem corretamente
 
+### Logs de Validação — code-smells-project
+
+```text
+# Boot após refatoração (python app.py)
+# OBS (macOS): a porta 5000 padrão pode colidir com o serviço AirTunes/ControlCenter;
+# nesse caso basta usar outra porta livre, ex.: PORT=5050 python app.py
+2026-12-03 13:57:33 INFO loja.database: Banco inicializado em loja.db
+ * Serving Flask app 'app'
+ * Debug mode: off
+ * Running on http://127.0.0.1:5000
+
+# Contratos HTTP originais preservados; segredos e senha NUNCA expostos
+GET  /health        → 200 {"status":"ok","database":"connected",
+                           "counts":{"produtos":10,"usuarios":3,"pedidos":0},
+                           "ambiente":"producao","versao":"1.0.0"}   # sem secret_key/db_path/debug ✓
+GET  /usuarios      → 200 [{"id":1,"nome":"Admin","email":"admin@loja.com","tipo":"admin"}, ...]
+                                                             # senha ausente do payload ✓
+GET  /produtos      → 200 [{"id":1,"nome":"Notebook Gamer","preco":5999.99, ...}]  # 10 itens
+
+POST /login {admin@loja.com/admin123}  → 200 {"dados":{...,"tipo":"admin",
+        "token":"eyJzdWIiOiAxLCAidGlwbyI6...=.f28b59fe...","token_ttl":3600}}  # token HMAC body.sig ✓
+
+# Rotas admin protegidas por require_admin; backdoor de SQL livre removida
+POST /admin/reset-db (sem token)     → 401 {"sucesso":false,"erro":"Autenticação necessária"}
+POST /admin/query  (backdoor antiga) → 404   # endpoint vulnerável REMOVIDO ✓
+POST /admin/reset-db (Bearer token)  → 200 {"sucesso":true,"mensagem":"Banco de dados resetado"}
+
+# Criação de pedido + notificação estruturada (substitui os print "ENVIANDO EMAIL/SMS/PUSH")
+POST /pedidos {usuario_id:2, itens:[{produto_id:1,quantidade:1},{produto_id:3,quantidade:2}]}
+        → 201 {"sucesso":true,"dados":{"pedido_id":1,"total":6599.79}}
+INFO loja.notifications: Pedido 1 criado para usuario 2 (notificacoes de e-mail/SMS/push enfileiradas)
+
+GET  /relatorios/vendas → 200 {"faturamento_bruto":...,"desconto_aplicavel":...,"ticket_medio":...}
+```
+
 ### Comparação Antes/Depois — ecommerce-api-legacy
 
 **Antes (God Class legado + config util, ~180 LOC em 3 arquivos):**
