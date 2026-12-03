@@ -10,3 +10,7 @@ venv/
 # SQLite
 *.db
 instance/
+
+*/.qwen/tmp/*
+
+**/.DS_Store
