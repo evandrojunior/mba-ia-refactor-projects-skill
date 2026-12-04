@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from functools import wraps
 
-from flask import request
+from flask import g, request
 
 from middlewares.errors import ForbiddenError, UnauthorizedError
 from services import security_service
@@ -28,6 +28,18 @@ def current_user():
     return security_service.verify_token(token)
 
 
+def require_auth(f):
+    @wraps(f)
+    def wrapper(*args, **kwargs):
+        payload = current_user()
+        if not payload:
+            raise UnauthorizedError("Autenticação necessária")
+        g.current_user = payload
+        return f(*args, **kwargs)
+
+    return wrapper
+
+
 def require_admin(f):
     @wraps(f)
     def wrapper(*args, **kwargs):
@@ -36,6 +48,7 @@ def require_admin(f):
             raise UnauthorizedError("Autenticação necessária")
         if payload.get("tipo") != "admin":
             raise ForbiddenError("Acesso restrito a administradores")
+        g.current_user = payload
         return f(*args, **kwargs)
 
     return wrapper

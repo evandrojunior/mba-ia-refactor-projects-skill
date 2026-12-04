@@ -175,7 +175,7 @@ A skill é agnóstica de tecnologia por meio de três mecanismos:
 - **Projeto com migração parcial.** O `code-smells-project` tinha uma camada MVC nova (models, controllers, views, services, middlewares) escrita mas **não conectada** — o `app.py` ainda importava do monólito legado (`controllers.py`, `models.py`, `database.py`). A skill precisou detectar que os módulos novos existiam mas não estavam wirados, e a refatoração precisou conectar-os (não criá-los do zero). A `project-analysis.md` inclui heurística para "half-migration broken" (arquivos novos sem imports ativos).
 - **God Controllers em projeto "organizado" (task-manager-api).** O `task-manager-api` já possuía `models/`, `routes/`, `services/`, `utils/` — mas os blueprints `routes/` (733 linhas totais) funcionavam como God Controllers com ORM, validação, hashing e regra de negócio embutidos. A skill detectou que a "organização em pastas" não equivalia a MVC — a Fase 3 precisou **extrair** a lógica dos blueprints para `controllers/` e **conectar** os `services/` existentes (que estavam parcialmente desconectados, como `notification_service.py` com credenciais hardcoded e `utils/helpers.py` majoritariamente morto). A `mvc-guidelines.md` inclui a estratégia "parcialmente camadas, porém quebrado": reconciliar e elevar as camadas existentes em vez de recriar do zero.
 - **Shadowing de módulo.** O pacote `database/` (com `__init__.py` vazio) sombreamento o módulo `database.py`, causando `ImportError`. A refatoração resolveu isso reexportando a API pública em `database/__init__.py` a partir de `database/db.py` e removendo o módulo flat legado.
-- **Preservar contratos externos.** A refatoração precisou manter os paths HTTP, métodos e status codes originais (exceto a backdoor `POST /admin/query`, que foi removida por ser uma vulnerabilidade crítica). O `SKILL.md` inclui a regra "Preserve External Contracts" e o `refactoring-playbook.md` tem um padrão específico para "remover endpoint vulnerável com documentação".
+- **Precedência das recomendações CRITICAL/HIGH sobre preservação de contratos.** Na primeira execução da Fase 3 no `code-smells-project`, a regra de preservar contratos externos levou o agente a proteger apenas `POST /admin/reset-db` e manter `GET /usuarios` e `GET /usuarios/<id>` abertos, contrariando a `Recommendation` do achado `HIGH` no relatório (`reports/audit-project-1.md`). A Regra 5 e a Fase 3 do `SKILL.md` (além de `mvc-guidelines.md` e `refactoring-playbook.md`) foram ajustadas para exigir a aplicação **por inteiro** de cada `Recommendation` `CRITICAL`/`HIGH`, deixando explícito que ela **prevalece** sobre a preservação de contratos quando as duas conflitam (ex.: retornar `401`/`403` em rotas protegidas, remover campos sensíveis ou remover backdoors como `POST /admin/query`), e a refatoração/validação foi reexecutada no `code-smells-project`.
 
 ## Resultados
 
@@ -197,19 +197,20 @@ models.py             # 314 linhas — SQL + regra + formatação + seed (god mo
 database.py           #  86 linhas — singleton global mutável + schema + seed
 ```
 
-**Depois (MVC completo, ~3.400 LOC em camadas):**
+**Depois (MVC completo, 1.438 LOC em 27 arquivos Python substantivos + 6 `__init__.py`):**
 ```text
-app.py                        # 58 linhas — composition root (create_app)
-config/settings.py            # 64 linhas — env vars + constantes de negócio
-database/db.py                # 113 linhas — conexão por request, schema + seed (hash)
-models/produto_model.py       # 107 linhas — repositório parametrizado, sem N+1
-models/usuario_model.py       # 82 linhas  — hash, DTO sem senha
-models/pedido_model.py        # 103 linhas — LEFT JOIN, transação, cancelamento
-models/relatorio_model.py     # 33 linhas  — agregação com tiers de desconto
-controllers/                  # 4 arquivos — orquestração fina por domínio
-views/                        # 6 arquivos — blueprints + envelope JSON
-services/                     # 3 arquivos — security (HMAC), validation, notification
-middlewares/                  # 3 arquivos — errors, error_handler, auth guards
+app.py                        #  65 linhas — composition root (create_app)
+config/settings.py            #  67 linhas — env vars + constantes de negócio (CORS restrito por padrão)
+database/db.py                # 144 linhas — conexão por request, schema + seed (hash)
+models/produto_model.py       # 111 linhas — repositório parametrizado, sem N+1
+models/usuario_model.py       #  72 linhas — hash, DTO sem senha
+models/pedido_model.py        # 137 linhas — LEFT JOIN, transação, cancelamento
+models/relatorio_model.py     #  35 linhas — agregação com tiers de desconto
+models/sistema_model.py       #  25 linhas — queries de health e reset atômico
+controllers/                  #   5 arquivos — orquestração fina por domínio (incl. auth/ownership e sistema)
+views/                        #   7 arquivos — blueprints (zero SQL) + envelope JSON
+services/                     #   3 arquivos — security (HMAC), validation (incl. e-mail), notification
+middlewares/                  #   3 arquivos — errors, error_handler, auth guards (`require_auth`, `require_admin`, `current_user`)
 ```
 
 ### Checklist de Validação — code-smells-project
@@ -242,36 +243,43 @@ middlewares/                  # 3 arquivos — errors, error_handler, auth guard
 ### Logs de Validação — code-smells-project
 
 ```text
-# Boot após refatoração (python app.py)
-# OBS (macOS): a porta 5000 padrão pode colidir com o serviço AirTunes/ControlCenter;
-# nesse caso basta usar outra porta livre, ex.: PORT=5050 python app.py
-2026-12-03 13:57:33 INFO loja.database: Banco inicializado em loja.db
- * Serving Flask app 'app'
- * Debug mode: off
- * Running on http://127.0.0.1:5000
+# Validação após reexecução da Fase 3 (app.test_client() + compileall)
+2026-12-04 11:14:08,225 INFO loja.database: Banco inicializado em .../test_loja.db
 
-# Contratos HTTP originais preservados; segredos e senha NUNCA expostos
-GET  /health        → 200 {"status":"ok","database":"connected",
-                           "counts":{"produtos":10,"usuarios":3,"pedidos":0},
-                           "ambiente":"producao","versao":"1.0.0"}   # sem secret_key/db_path/debug ✓
-GET  /usuarios      → 200 [{"id":1,"nome":"Admin","email":"admin@loja.com","tipo":"admin"}, ...]
-                                                             # senha ausente do payload ✓
-GET  /produtos      → 200 [{"id":1,"nome":"Notebook Gamer","preco":5999.99, ...}]  # 10 itens
+# /health sem segredos vazados e CORS restrito (sem wildcard "*")
+GET  /health -> 200 {"ambiente": "producao", "counts": {"pedidos": 0, "produtos": 10, "usuarios": 3}, "database": "connected", "status": "ok", "versao": "1.0.0"}
+CORS Origin check (https://evil.example) -> Access-Control-Allow-Origin=None
 
-POST /login {admin@loja.com/admin123}  → 200 {"dados":{...,"tipo":"admin",
-        "token":"eyJzdWIiOiAxLCAidGlwbyI6...=.f28b59fe...","token_ttl":3600}}  # token HMAC body.sig ✓
+# Login com proteção contra SQL Injection e emissão de token HMAC (sem senha)
+POST /login (SQLi: "' OR '1'='1") -> 401 {"erro": "Email ou senha inválidos", "sucesso": false}
+POST /login (admin@loja.com)     -> 200 token=eyJzdWIiOiAxLCAidGlwbyI6...
+POST /login (joao@email.com, id=2) -> 200 token=eyJzdWIiOiAyLCAidGlwbyI6...
+
+# /usuarios e /usuarios/<id> protegidos conforme Recommendation HIGH (require_admin / require_auth + ownership)
+GET  /usuarios (sem token)               -> 401 {"erro": "Autenticação necessária", "sucesso": false}
+GET  /usuarios (token cliente)           -> 403 {"erro": "Acesso restrito a administradores", "sucesso": false}
+GET  /usuarios (token admin)             -> 200 (3 usuarios, senha ausente)
+GET  /usuarios/1 (sem token)             -> 401 {"erro": "Autenticação necessária", "sucesso": false}
+GET  /usuarios/1 (token cliente id=2)    -> 403 {"erro": "Acesso restrito ao próprio usuário ou a administradores", "sucesso": false}
+GET  /usuarios/2 (próprio cliente id=2)  -> 200 {"criado_em": "2026-12-04 14:14:07", "email": "joao@email.com", "id": 2, "nome": "João Silva", "tipo": "cliente"}
+GET  /usuarios/2 (token admin)           -> 200 {"criado_em": "2026-12-04 14:14:07", "email": "joao@email.com", "id": 2, "nome": "João Silva", "tipo": "cliente"}
+POST /usuarios (email inválido)          -> 400 {"erro": "Email inválido", "sucesso": false}
+POST /usuarios (tipo=admin sem auth)     -> 403 {"erro": "Apenas administradores podem criar usuários administradores", "sucesso": false}
+POST /usuarios (cadastro cliente)        -> 201 {"dados": {"id": 4}, "sucesso": true}
+
+# Produtos, pedidos, cancelamento com devolução de estoque e relatório
+GET  /produtos                           -> 200 (10 itens)
+CRUD /produtos (+busca +validação)       -> OK
+POST /pedidos                            -> 201 {"dados": {"pedido_id": 1, "total": 6599.79}, "mensagem": "Pedido criado com sucesso", "sucesso": true}
+INFO loja.notifications: Pedido 1 criado para usuario 2 (notificacoes de e-mail/SMS/push enfileiradas)
+GET  /relatorios/vendas                  -> 200 {"desconto_aplicavel": 329.99, "faturamento_bruto": 6599.79, "faturamento_liquido": 6269.8, "pedidos_aprovados": 0, "pedidos_cancelados": 0, "pedidos_pendentes": 1, "ticket_medio": 6599.79, "total_pedidos": 1}
+PUT  /pedidos/1/status=cancelado         -> 200 (estoque restaurado: 10)
 
 # Rotas admin protegidas por require_admin; backdoor de SQL livre removida
-POST /admin/reset-db (sem token)     → 401 {"sucesso":false,"erro":"Autenticação necessária"}
-POST /admin/query  (backdoor antiga) → 404   # endpoint vulnerável REMOVIDO ✓
-POST /admin/reset-db (Bearer token)  → 200 {"sucesso":true,"mensagem":"Banco de dados resetado"}
-
-# Criação de pedido + notificação estruturada (substitui os print "ENVIANDO EMAIL/SMS/PUSH")
-POST /pedidos {usuario_id:2, itens:[{produto_id:1,quantidade:1},{produto_id:3,quantidade:2}]}
-        → 201 {"sucesso":true,"dados":{"pedido_id":1,"total":6599.79}}
-INFO loja.notifications: Pedido 1 criado para usuario 2 (notificacoes de e-mail/SMS/push enfileiradas)
-
-GET  /relatorios/vendas → 200 {"faturamento_bruto":...,"desconto_aplicavel":...,"ticket_medio":...}
+POST /admin/query (backdoor antiga)      -> 404
+POST /admin/reset-db (sem token)         -> 401 {"erro": "Autenticação necessária", "sucesso": false}
+POST /admin/reset-db (token cliente)     -> 403 {"erro": "Acesso restrito a administradores", "sucesso": false}
+POST /admin/reset-db (token admin)       -> 200 {"mensagem": "Banco de dados resetado", "sucesso": true}
 ```
 
 ### Comparação Antes/Depois — ecommerce-api-legacy
@@ -492,7 +500,11 @@ python app.py
 # Em outro terminal:
 curl http://127.0.0.1:5000/health
 curl http://127.0.0.1:5000/produtos
-curl -X POST http://127.0.0.1:5000/login -H "Content-Type: application/json" -d '{"email":"admin@loja.com","senha":"admin123"}'
+curl http://127.0.0.1:5000/usuarios
+# -> 401 {"erro":"Autenticação necessária","sucesso":false}
+TOKEN=$(curl -s -X POST http://127.0.0.1:5000/login -H "Content-Type: application/json" -d '{"email":"admin@loja.com","senha":"admin123"}' | python -c "import sys,json; print(json.load(sys.stdin)['dados']['token'])")
+curl http://127.0.0.1:5000/usuarios -H "Authorization: Bearer $TOKEN"
+# -> 200 (lista de usuários sem senha)
 ```
 
 ### Verificação Rápida (ecommerce-api-legacy)

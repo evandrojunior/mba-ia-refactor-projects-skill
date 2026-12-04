@@ -13,11 +13,10 @@ import secrets
 def _load_cors_origins(raw: str) -> list:
     """Converte a variável CORS_ORIGINS (vírgula-separada) em lista.
 
-    Vazio/ausente => "*" (comportamento original, mas agora configurável).
-    Em produção, restrinja às origens necessárias.
+    Padrão restrito a origens locais de desenvolvimento (sem wildcard `*`).
     """
     origins = [item.strip() for item in raw.split(",") if item.strip()]
-    return origins or ["*"]
+    return origins or ["http://localhost:3000", "http://127.0.0.1:5000"]
 
 
 class Settings:
@@ -31,7 +30,9 @@ class Settings:
         "APP_ENVIRONMENT",
         "desenvolvimento" if DEBUG else "producao",
     )
-    CORS_ORIGINS = _load_cors_origins(os.environ.get("CORS_ORIGINS", "*"))
+    CORS_ORIGINS = _load_cors_origins(
+        os.environ.get("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:5000")
+    )
     APP_VERSION = os.environ.get("APP_VERSION", "1.0.0")
     TOKEN_TTL_SECONDS = int(os.environ.get("TOKEN_TTL_SECONDS", "3600"))
 

@@ -38,8 +38,7 @@ def create_app() -> Flask:
     app.config["SECRET_KEY"] = settings.SECRET_KEY
     app.config["DEBUG"] = settings.DEBUG
 
-    # CORS configurável: padrão "*" (compatível com o legado), mas restrita via
-    # variável CORS_ORIGINS quando definida — evita wildcard em produção.
+    # CORS restrita via variável CORS_ORIGINS (default local, sem wildcard "*").
     CORS(app, origins=settings.CORS_ORIGINS)
 
     error_handler.register(app)

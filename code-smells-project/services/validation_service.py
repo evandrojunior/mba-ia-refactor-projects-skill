@@ -6,8 +6,12 @@ DRY e garantindo que payloads malformados retornem 400 (e não 500).
 """
 from __future__ import annotations
 
+import re
+
 from middlewares.errors import ValidationError
 from config.settings import settings
+
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 def _as_number(value, label: str):
@@ -81,14 +85,22 @@ def validate_usuario(payload) -> dict:
     if not nome or not email or not senha:
         raise ValidationError("Nome, email e senha são obrigatórios")
 
+    nome = str(nome).strip()
+    email = str(email).strip()
+    senha = str(senha)
+    if not nome or not email or not senha:
+        raise ValidationError("Nome, email e senha são obrigatórios")
+    if not _EMAIL_RE.match(email):
+        raise ValidationError("Email inválido")
+
     tipo = payload.get("tipo", "cliente")
     if tipo not in settings.USUARIO_TIPOS:
         raise ValidationError("Tipo inválido", detail={"validos": settings.USUARIO_TIPOS})
 
     return {
-        "nome": str(nome),
-        "email": str(email),
-        "senha": str(senha),
+        "nome": nome,
+        "email": email,
+        "senha": senha,
         "tipo": tipo,
     }
 
