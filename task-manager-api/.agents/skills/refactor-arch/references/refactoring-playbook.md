@@ -305,6 +305,7 @@ After refactoring, execute **all** of the following verification steps:
    - **Python/Flask:** Either use Flask's `app.test_client()` in a one-off verification script **and/or** boot the real server on an ephemeral port (e.g., `PORT=5099`) and exercise endpoints with `curl` or `urllib`, then kill the test server process cleanly.
    - **Node.js/Express:** Boot `PORT=3099 node src/app.js` in the background, wait until listening, exercise all endpoints (`POST /api/checkout` valid + denied, `GET /api/admin/financial-report`, `DELETE /api/users/:id`, etc.), assert HTTP status codes and JSON payloads, and terminate the background server process cleanly.
    - **Note for `task-manager-api`:** Also verify `seed.py` runs cleanly (`python3 seed.py`) against the refactored code and test endpoints (`/health`, `/tasks`, `/tasks/search`, `/tasks/stats`, `/users`, `/login`, `/reports/summary`, `/categories`).
-3. **Zero-Regression Check:**
+3. **Zero-Regression & Audit-Compliance Check:**
    - Confirm no hardcoded secrets or password hashes appear in API responses.
+   - Confirm every `CRITICAL`/`HIGH` finding's `Recommendation` was applied **in full** (including `401`/`403` enforcement on every route recommended for protection, not just a subset).
    - Confirm all originally reported `CRITICAL`/`HIGH`/`MEDIUM`/`LOW` findings and deprecated APIs are eliminated.

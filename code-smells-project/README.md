@@ -36,7 +36,11 @@ middlewares/            Erros centralizados + guardas de auth/admin
 - **Segredo hardcoded/vazado** → `SECRET_KEY` via env; `/health` não mais expõe
   `secret_key`/`db_path`/`debug`.
 - **Backdoor `POST /admin/query`** (execução de SQL arbitrário do cliente) →
-  **removida**. `POST /admin/reset-db` agora exige token de administrador.
+  **removida**. `POST /admin/reset-db` e `GET /usuarios` agora exigem token de
+  administrador (`require_admin`); `GET /usuarios/<id>` exige autenticação
+  (`require_auth` — restrito ao próprio usuário ou a administradores).
+- **CORS configurável** → `CORS_ORIGINS` restrito por padrão a origens locais
+  (`http://localhost:3000,http://127.0.0.1:5000`), sem wildcard `*`.
 - **N+1 em pedidos** → montagem por `LEFT JOIN` em uma única consulta.
 - **Estado global mutável** → conexão por request (`flask.g` + `teardown`).
 - **Falhas engolidas** → handler de erro centralizado (sem vazar internals).
@@ -52,9 +56,9 @@ GET    /produtos/<id>
 POST   /produtos               # criar (validado)
 PUT    /produtos/<id>          # atualizar (validado)
 DELETE /produtos/<id>
-GET    /usuarios               # lista (sem senha)
-GET    /usuarios/<id>
-POST   /usuarios               # criar (senha gravada em hash)
+GET    /usuarios               # lista sem senha (exige token admin)
+GET    /usuarios/<id>          # detalhe sem senha (exige token: próprio usuário ou admin)
+POST   /usuarios               # criar (senha gravada em hash; tipo=admin exige token admin)
 POST   /login                  # autentica e emite token
 POST   /pedidos                # cria pedido (transação)
 GET    /pedidos
@@ -64,7 +68,11 @@ GET    /relatorios/vendas
 POST   /admin/reset-db         # exige token admin
 ```
 
-> **Nota de contrato:** `POST /admin/query` foi removida por ser uma vulnerabilidade
-> crítica (execução de SQL livre, sem autenticação). Os demais caminhos HTTP, métodos e
-> status codes foram preservados; `senha` foi removida das respostas e `token` foi adicionado
-> em `/login` (mudanças aditivas, não quebram consumidores).
+> **Nota de contrato:** As recomendações `CRITICAL` e `HIGH` da auditoria prevalecem sobre
+> a preservação de contratos quando há conflito: `POST /admin/query` foi removida (execução
+> de SQL livre), `POST /admin/reset-db` e `GET /usuarios` passaram a exigir token de
+> administrador (`401`/`403` sem autorização), `GET /usuarios/<id>` passou a exigir token
+> do próprio usuário ou de administrador (`401`/`403`), `POST /usuarios` restringe criação
+> de `tipo="admin"` a administradores (`403`), `senha` foi removida das respostas e `token`
+> foi adicionado em `/login`. Os demais caminhos HTTP, métodos e contratos permanecem
+> preservados.

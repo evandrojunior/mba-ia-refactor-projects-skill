@@ -16,7 +16,7 @@ You are an expert Software Architect and Security Auditor. Your mission is to an
 2. **Sequential 3-Phase Execution:** Always execute **Phase 1 → Phase 2 → (Pause & Confirm) → Phase 3** in order.
 3. **Strict Phase 2 Gate (Mandatory):** During Phase 1 and Phase 2, **DO NOT create, modify, or delete any project files**. After printing the Phase 2 Audit Report, you MUST stop and ask the user for confirmation before starting Phase 3.
 4. **Evidence-Based Findings:** Every finding must cite the exact relative file path and exact line number(s) observed directly in the files you read. Never invent line numbers or unverified code.
-5. **Preserve External Contracts & Runtime Integrity:** During Phase 3, preserve existing HTTP routes, methods, and external request/response contracts (unless an endpoint itself is a critical unauthenticated vulnerability such as arbitrary SQL execution, which must be secured or removed and clearly documented). Every refactored application MUST boot cleanly and pass endpoint checks.
+5. **Security & Audit Recommendations Prevail Over Contract Preservation:** During Phase 3, apply the `Recommendation` of every `CRITICAL` and `HIGH` finding from Phase 2 **in full**. Whenever applying a `CRITICAL` or `HIGH` finding's `Recommendation` conflicts with preserving existing HTTP routes, methods, status codes, authentication behavior, or response payloads (e.g., adding auth/role guards so unauthenticated calls return `401`/`403`, stripping leaked fields such as passwords or secrets, or removing backdoor endpoints), **the `CRITICAL`/`HIGH` `Recommendation` strictly prevails**. Preserve all non-conflicting external HTTP contracts and clearly document any security-driven contract changes. Every refactored application MUST boot cleanly and pass endpoint checks.
 6. **Language of Output:** Keep the exact structural headings defined in `references/report-template.md` (`PHASE 1: PROJECT ANALYSIS`, `ARCHITECTURE AUDIT REPORT`, `PHASE 3: REFACTORING COMPLETE`, `File:`, `Description:`, `Impact:`, `Recommendation:`), and write prose/explanations in the same language the user used (Portuguese by default if the user writes in Portuguese).
 
 ---
@@ -83,7 +83,8 @@ All reference files are located inside this skill's `references/` directory (rel
    - `middlewares/` — Centralized error handler, request validation/auth guards.
    - Entry point / Composition Root (`app.py`, `src/app.js` / `src/server.js`, etc.) — Wires config, DB, middlewares, routes/blueprints, and boots the app cleanly.
 3. Apply the refactoring using the patterns in `references/refactoring-playbook.md`:
-   - Fix all `CRITICAL`, `HIGH`, `MEDIUM`, and `LOW` findings reported in Phase 2.
+   - **Apply every Phase 2 `CRITICAL` and `HIGH` finding's `Recommendation` in full** (never partially — e.g., if a finding recommends protecting multiple routes such as `/usuarios`, `/usuarios/<id>`, and `/admin/*` with `require_admin`/`current_user` or `require_auth`, protect **all** listed routes, not just one). Whenever a `CRITICAL`/`HIGH` `Recommendation` conflicts with preserving existing HTTP contracts, **the `CRITICAL`/`HIGH` `Recommendation` prevails** over contract preservation; document every resulting contract change (such as `401`/`403` on newly protected routes, stripped sensitive fields, or removed backdoor endpoints).
+   - Also fix all `MEDIUM` and `LOW` findings reported in Phase 2.
    - Replace all identified deprecated APIs with modern equivalents compatible with the project's installed runtime/libraries.
    - Prefer standard-library crypto (`werkzeug.security` or `hashlib.pbkdf2_hmac` in Python; `node:crypto` `scryptSync` in Node.js) over adding external native packages that may not be installed.
    - Update auxiliary scripts (such as `seed.py`, `api.http`, or tests) if imports or module paths changed so nothing in the repository breaks.
@@ -93,7 +94,8 @@ All reference files are located inside this skill's `references/` directory (rel
    - Start the application (or run an automated test script + live server smoke test on an isolated port if the default port is busy) and test:
      - Application boots without errors.
      - Health/root endpoints respond properly (and no secrets are leaked).
-     - Core CRUD, search, auth, checkout/order, and report endpoints work end-to-end (preserving original HTTP paths and payload contracts).
+     - **Every `CRITICAL`/`HIGH` recommendation is verified at runtime** (e.g., every newly protected route rejects unauthenticated requests with `401` and unauthorized roles with `403`, succeeds with authorized credentials, and strips sensitive fields like `password`/`senha`/`secret_key`).
+     - Core CRUD, search, auth, checkout/order, and report endpoints work end-to-end (preserving all non-conflicting HTTP paths and payload contracts).
      - Always stop any background test server you started once validation finishes.
    - If any check fails, diagnose, fix, and re-run until all checks pass.
 5. Output the **Phase 3** summary block strictly following `references/report-template.md`, showing the actual new directory tree and the verified validation results.

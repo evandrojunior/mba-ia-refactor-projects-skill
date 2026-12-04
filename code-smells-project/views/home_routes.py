@@ -7,8 +7,7 @@ from __future__ import annotations
 from flask import Blueprint, jsonify
 
 from config.settings import settings
-from database import get_db
-from views import responses
+from controllers import sistema_controller
 
 bp = Blueprint("home", __name__)
 
@@ -33,20 +32,4 @@ def index():
 
 @bp.get("/health")
 def health_check():
-    db = get_db()
-    produtos = db.execute("SELECT COUNT(*) AS c FROM produtos").fetchone()["c"]
-    usuarios = db.execute("SELECT COUNT(*) AS c FROM usuarios").fetchone()["c"]
-    pedidos = db.execute("SELECT COUNT(*) AS c FROM pedidos").fetchone()["c"]
-    return jsonify(
-        {
-            "status": "ok",
-            "database": "connected",
-            "counts": {
-                "produtos": produtos,
-                "usuarios": usuarios,
-                "pedidos": pedidos,
-            },
-            "versao": settings.APP_VERSION,
-            "ambiente": settings.ENVIRONMENT,
-        }
-    ), 200
+    return jsonify(sistema_controller.health_status()), 200

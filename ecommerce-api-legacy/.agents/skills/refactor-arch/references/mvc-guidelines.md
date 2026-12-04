@@ -126,9 +126,10 @@ src/
 
 ---
 
-## 4. Backward Compatibility Checklist
+## 4. Backward Compatibility & Security Precedence Checklist
 
 Before finishing Phase 3, verify:
-1. Every original HTTP path, HTTP method, and expected status code still works (except critical unauthenticated backdoors like raw SQL execution, which must be disabled/protected and documented).
-2. Original request payload field names are still accepted (e.g., if legacy clients send `usr`, `eml`, `pwd`, `c_id`, `card`, accept those keys cleanly at the boundary while mapping them to descriptive internal names like `name`, `email`, `password`, `courseId`, `cardNumber`).
-3. Response JSON keys expected by existing consumers remain compatible (while stripping leaked secrets/passwords!).
+1. **Audit Recommendation Precedence:** Every `CRITICAL` and `HIGH` finding's `Recommendation` from Phase 2 is applied **in full**. Whenever a `CRITICAL`/`HIGH` `Recommendation` conflicts with preserving an existing HTTP contract (e.g., adding auth/role guards on previously public routes so unauthenticated calls return `401`/`403`, removing backdoor endpoints, or stripping sensitive fields), **the `CRITICAL`/`HIGH` `Recommendation` prevails** and any contract change must be documented.
+2. Every non-conflicting original HTTP path, HTTP method, and expected status code still works.
+3. Original request payload field names are still accepted (e.g., if legacy clients send `usr`, `eml`, `pwd`, `c_id`, `card`, accept those keys cleanly at the boundary while mapping them to descriptive internal names like `name`, `email`, `password`, `courseId`, `cardNumber`).
+4. Response JSON keys expected by existing consumers remain compatible (while stripping leaked secrets/passwords!).
