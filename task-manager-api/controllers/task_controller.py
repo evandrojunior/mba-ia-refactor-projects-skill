@@ -51,7 +51,7 @@ class TaskController:
             raise ValidationError("Status inválido")
 
         priority = data.get("priority", settings.DEFAULT_PRIORITY)
-        if priority < 1 or priority > 5:
+        if isinstance(priority, bool) or not isinstance(priority, int) or priority < 1 or priority > 5:
             raise ValidationError("Prioridade deve ser entre 1 e 5")
 
         user_id = data.get("user_id")
@@ -108,7 +108,7 @@ class TaskController:
             task.status = data["status"]
 
         if "priority" in data:
-            if data["priority"] < 1 or data["priority"] > 5:
+            if isinstance(data["priority"], bool) or not isinstance(data["priority"], int) or data["priority"] < 1 or data["priority"] > 5:
                 raise ValidationError("Prioridade deve ser entre 1 e 5")
             task.priority = data["priority"]
 
@@ -164,9 +164,15 @@ class TaskController:
         if status:
             q = q.filter(Task.status == status)
         if priority:
-            q = q.filter(Task.priority == int(priority))
+            try:
+                q = q.filter(Task.priority == int(priority))
+            except (ValueError, TypeError):
+                raise ValidationError("Prioridade inválida")
         if user_id:
-            q = q.filter(Task.user_id == int(user_id))
+            try:
+                q = q.filter(Task.user_id == int(user_id))
+            except (ValueError, TypeError):
+                raise ValidationError("user_id inválido")
 
         results = q.all()
         output = []

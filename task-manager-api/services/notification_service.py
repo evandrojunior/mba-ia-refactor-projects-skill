@@ -1,10 +1,10 @@
 """Notification service: email delivery via SMTP.
 
 All credentials are loaded from config/settings (env vars), never hardcoded.
+Stateless (no mutable in-memory notification list — logs events instead).
 """
 import smtplib
 import logging
-from datetime import datetime, timezone
 from config.settings import settings
 
 logger = logging.getLogger(__name__)
@@ -13,7 +13,6 @@ logger = logging.getLogger(__name__)
 class NotificationService:
 
     def __init__(self, smtp_user: str = None, smtp_password: str = None):
-        self.notifications = []
         self.smtp_host = settings.SMTP_HOST
         self.smtp_port = settings.SMTP_PORT
         self.smtp_user = smtp_user or settings.SMTP_USER
@@ -45,12 +44,11 @@ class NotificationService:
             f"Status: {task.status}"
         )
         self.send_email(user.email, subject, body)
-        self.notifications.append({
-            "type": "task_assigned",
-            "user_id": user.id,
-            "task_id": task.id,
-            "timestamp": datetime.now(timezone.utc),
-        })
+        logger.info(
+            "Task assigned notification processed for user_id=%s task_id=%s",
+            user.id,
+            task.id,
+        )
 
     def notify_task_overdue(self, user, task) -> None:
         subject = f"Task atrasada: {task.title}"
@@ -60,6 +58,8 @@ class NotificationService:
             f"Data limite: {task.due_date}"
         )
         self.send_email(user.email, subject, body)
-
-    def get_notifications(self, user_id: int):
-        return [n for n in self.notifications if n["user_id"] == user_id]
+        logger.info(
+            "Task overdue notification processed for user_id=%s task_id=%s",
+            user.id,
+            task.id,
+        )

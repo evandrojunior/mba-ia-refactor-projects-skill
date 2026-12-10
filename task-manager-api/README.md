@@ -11,3 +11,9 @@ python app.py
 ```
 
 A aplicação sobe em `http://localhost:5000`. O `seed.py` popula o banco SQLite (`tasks.db`) com usuários, categorias e tasks de exemplo — **rode-o antes do primeiro boot**, caso contrário os endpoints vão retornar listas vazias.
+
+## Segurança e Autorização
+
+- `POST /login` emite tokens assinados com HMAC-SHA256 (`SECRET_KEY` via ambiente) e nunca expõe `password`.
+- `POST /users`, `PUT /users/<id>`, `DELETE /users/<id>`, `PUT /categories/<id>` e `DELETE /categories/<id>` exigem `@requires_admin` (`Authorization: Bearer <token>` de um usuário com papel `admin`, retornando `401` sem token e `403` para não-admins).
+- `UserController.create_user` e `UserController.update_user` também validam `actor.is_admin()` como defesa em profundidade contra escalação de privilégio via `role` no corpo.

@@ -1,5 +1,5 @@
 """Thin HTTP blueprints for user and auth endpoints."""
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, g, request, jsonify
 from controllers.user_controller import UserController
 from middlewares.auth_middleware import requires_admin
 
@@ -19,20 +19,22 @@ def get_user(user_id):
 
 
 @user_bp.route("/users", methods=["POST"])
+@requires_admin
 def create_user():
     data = request.get_json(silent=True)
-    if not data:
+    if not data or not isinstance(data, dict):
         return jsonify({"error": "Dados inválidos"}), 400
-    user = UserController.create_user(data)
+    user = UserController.create_user(data, actor=g.current_user)
     return jsonify(user.to_dict()), 201
 
 
 @user_bp.route("/users/<int:user_id>", methods=["PUT"])
+@requires_admin
 def update_user(user_id):
     data = request.get_json(silent=True)
-    if not data:
+    if not data or not isinstance(data, dict):
         return jsonify({"error": "Dados inválidos"}), 400
-    user = UserController.update_user(user_id, data)
+    user = UserController.update_user(user_id, data, actor=g.current_user)
     return jsonify(user.to_dict()), 200
 
 

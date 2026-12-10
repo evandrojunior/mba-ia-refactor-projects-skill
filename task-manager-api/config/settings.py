@@ -19,7 +19,7 @@ class Settings:
     DEBUG: bool = os.environ.get("FLASK_DEBUG", "false").lower() == "true"
     DB_PATH: str = os.environ.get("DB_PATH", "tasks.db")
     PORT: int = int(os.environ.get("PORT", "5000"))
-    HOST: str = os.environ.get("HOST", "0.0.0.0")
+    HOST: str = os.environ.get("HOST", "127.0.0.1")
 
     # SMTP (no hardcoded credentials)
     SMTP_HOST: str = os.environ.get("SMTP_HOST", "smtp.gmail.com")
