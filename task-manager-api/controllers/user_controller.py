@@ -81,6 +81,10 @@ class UserController:
         return user
 
     @staticmethod
+    def _active_admin_count() -> int:
+        return db.session.query(User).filter_by(role="admin", active=True).count()
+
+    @staticmethod
     def update_user(user_id: int, data: dict, actor=None):
         if actor is None or not actor.is_admin():
             raise ForbiddenError("Acesso negado: apenas administradores podem atualizar usuários")
@@ -89,10 +93,10 @@ class UserController:
         if not user:
             raise NotFoundError("Usuário não encontrado")
 
+        # Validate before mutating so a rejected request leaves the session clean.
         if "name" in data:
             if not data["name"] or not isinstance(data["name"], str) or not data["name"].strip():
                 raise ValidationError("Nome é obrigatório")
-            user.name = data["name"].strip()
 
         if "email" in data:
             if not isinstance(data["email"], str) or not _EMAIL_RE.match(data["email"]):
@@ -100,21 +104,41 @@ class UserController:
             existing = db.session.query(User).filter_by(email=data["email"]).first()
             if existing and existing.id != user_id:
                 raise ConflictError("Email já cadastrado")
-            user.email = data["email"]
 
         if "password" in data:
             if not isinstance(data["password"], str) or len(data["password"]) < settings.MIN_PASSWORD_LENGTH:
                 raise ValidationError("Senha muito curta")
-            user.set_password(data["password"])
 
         if "role" in data:
             if data["role"] not in settings.VALID_ROLES:
                 raise ValidationError("Role inválido")
-            user.role = data["role"]
 
         if "active" in data:
             if not isinstance(data["active"], bool):
                 raise ValidationError("Campo active deve ser booleano")
+
+        # Guard: never allow the last active admin to be demoted or deactivated,
+        # otherwise no account could manage users anymore (the seed creates a
+        # single admin and re-running seed.py destroys existing data).
+        new_role = data.get("role", user.role)
+        new_active = data.get("active", user.active)
+        if user.is_admin() and user.active and (new_role != "admin" or not new_active):
+            if UserController._active_admin_count() <= 1:
+                raise ConflictError("Não é possível remover o último administrador ativo")
+
+        if "name" in data:
+            user.name = data["name"].strip()
+
+        if "email" in data:
+            user.email = data["email"]
+
+        if "password" in data:
+            user.set_password(data["password"])
+
+        if "role" in data:
+            user.role = data["role"]
+
+        if "active" in data:
             user.active = data["active"]
 
         db.session.commit()
@@ -125,6 +149,10 @@ class UserController:
         user = db.session.get(User, user_id)
         if not user:
             raise NotFoundError("Usuário não encontrado")
+        # Same lockout guard as update_user: deleting the last active admin
+        # would leave the API without anyone able to manage users.
+        if user.is_admin() and user.active and UserController._active_admin_count() <= 1:
+            raise ConflictError("Não é possível remover o último administrador ativo")
         # FK ondelete='CASCADE' handles task cleanup atomically
         db.session.delete(user)
         db.session.commit()
