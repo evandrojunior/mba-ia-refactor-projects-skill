@@ -294,6 +294,76 @@ Repeated overdue checks (`if t.due_date < datetime.utcnow() and t.status not in 
 
 ---
 
+## Pattern 11: Missing Auth/Authz, Fake Tokens & Privilege Escalation → Signed Tokens, Route Guards & Role Protection
+
+When Phase 2 reports `AP-CRIT-03` (missing authentication/authorization or predictable tokens), protecting **only** `DELETE /users/<id>` or `/admin/*` is **insufficient** if `POST /users` or `PUT /users/<id>` remains unauthenticated and accepts `role` (or `tipo`) in the request body—an anonymous attacker can create an `admin` (or promote an existing account), call `/login` for a real token, and bypass every `@requires_admin` guard.
+
+**Before (Python Flask):**
+```python
+@user_bp.route("/users", methods=["POST"])
+def create_user():
+    data = request.get_json()
+    user.role = data.get("role", "user")  # Anyone can create an admin!
+
+@user_bp.route("/users/<int:user_id>", methods=["PUT"])
+def update_user(user_id):
+    data = request.get_json()
+    if "role" in data:
+        user.role = data["role"]  # Anyone can promote themselves to admin!
+
+@user_bp.route("/users/<int:user_id>", methods=["DELETE"])
+@requires_admin
+def delete_user(user_id):
+    ...
+```
+
+**After (Python Flask — Route Guards + Controller Defense-in-Depth):**
+```python
+# middlewares/auth_middleware.py
+def requires_admin(f):
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        user = _authenticate_bearer_token()  # raises UnauthorizedError(401) if missing/invalid
+        if not user.is_admin():              # checks exact admin role, not lesser roles
+            raise ForbiddenError("Acesso restrito a administradores")
+        g.current_user = user
+        return f(*args, **kwargs)
+    return decorated
+
+# routes/user_routes.py — protect ALL user-management mutating routes
+@user_bp.route("/users", methods=["POST"])
+@requires_admin
+def create_user():
+    data = request.get_json(silent=True)
+    user = UserController.create_user(data, actor=g.current_user)
+    return jsonify(user.to_dict()), 201
+
+@user_bp.route("/users/<int:user_id>", methods=["PUT"])
+@requires_admin
+def update_user(user_id):
+    data = request.get_json(silent=True)
+    user = UserController.update_user(user_id, data, actor=g.current_user)
+    return jsonify(user.to_dict()), 200
+
+# controllers/user_controller.py — defense-in-depth on role assignment
+def create_user(data: dict, actor=None):
+    role = data.get("role", "user")
+    if role != "user" and (actor is None or not actor.is_admin()):
+        raise ForbiddenError("Apenas administradores podem atribuir papéis privilegiados")
+    ...
+
+def update_user(user_id: int, data: dict, actor=None):
+    if "role" in data and (actor is None or not actor.is_admin()):
+        raise ForbiddenError("Apenas administradores podem alterar o papel do usuário")
+    ...
+```
+> **Note for public signup flows:** Only if a domain explicitly requires public self-registration on `POST /users` (e.g., `POST /usuarios` for e-commerce customers), either reject any elevated `role`/`tipo` (`403`) when `actor` is missing or not admin, or ignore `role` completely and force `"user"`/`"cliente"`. User update (`PUT /users/<id>`) and user deletion (`DELETE /users/<id>`) MUST always require authentication and admin authorization (or strict self-ownership with `role` completely forbidden for non-admins). When `AP-CRIT-03` recommends protecting user/admin endpoints with `requires_admin`, apply `@requires_admin` to `POST /users`, `PUT /users/<id>`, and `DELETE /users/<id>` alike.
+
+**After (Node.js Express):**
+- Sign/verify tokens with `crypto.createHmac('sha256', config.secretKey)` + `crypto.timingSafeEqual` (or `config.authToken` via env), attach `req.user` in `authGuard`, and enforce `adminGuard` on every user-creation/role-update/delete/admin-report route.
+
+---
+
 ## Phase 3 Mandatory Validation Protocol
 
 After refactoring, execute **all** of the following verification steps:
@@ -308,4 +378,8 @@ After refactoring, execute **all** of the following verification steps:
 3. **Zero-Regression & Audit-Compliance Check:**
    - Confirm no hardcoded secrets or password hashes appear in API responses.
    - Confirm every `CRITICAL`/`HIGH` finding's `Recommendation` was applied **in full** (including `401`/`403` enforcement on every route recommended for protection, not just a subset).
+   - **Anti-Escalation Check (Mandatory whenever user/auth routes exist):** Verify at runtime that:
+     - `POST /users` (or `POST /usuarios`) and `PUT /users/<id>` reject unauthenticated requests (`401` when `@requires_admin` applies, or `403` if public signup forbids elevated `role`) and reject non-admin role creation/elevation (`403`).
+     - An anonymous caller CANNOT create an `admin` user via `POST /users`, CANNOT promote a user to `admin` via `PUT /users/<id>`, and CANNOT log in as a newly created/promoted user to call `DELETE /users/<id>` or `/categories/<id>`.
+     - An authenticated `admin` token succeeds on `POST /users`, `PUT /users/<id>`, `DELETE /users/<id>`, and admin routes.
    - Confirm all originally reported `CRITICAL`/`HIGH`/`MEDIUM`/`LOW` findings and deprecated APIs are eliminated.

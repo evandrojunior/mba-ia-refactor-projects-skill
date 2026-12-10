@@ -149,7 +149,7 @@ A skill `refactor-arch` foi projetada com três princípios centrais:
   - `anti-patterns-catalog.md` — 15 anti-patterns com sinais de detecção concretos, severidade e remediação, cobrindo segurança, MVC/SOLID, performance, qualidade e APIs obsoletas.
   - `report-template.md` — formato exato dos blocos de saída da Fase 1, 2 e 3 (headings, estrutura de cada finding).
   - `mvc-guidelines.md` — regras das camadas MVC alvo, responsabilidades de cada camada e estratégias de adaptação (monólito vs. projeto parcialmente organizado).
-  - `refactoring-playbook.md` — 12 padrões de transformação concretos com exemplos de código antes/depois.
+  - `refactoring-playbook.md` — 11 padrões de transformação concretos com exemplos de código antes/depois.
 
 ### Anti-patterns no Catálogo
 
@@ -176,6 +176,7 @@ A skill é agnóstica de tecnologia por meio de três mecanismos:
 - **God Controllers em projeto "organizado" (task-manager-api).** O `task-manager-api` já possuía `models/`, `routes/`, `services/`, `utils/` — mas os blueprints `routes/` (733 linhas totais) funcionavam como God Controllers com ORM, validação, hashing e regra de negócio embutidos. A skill detectou que a "organização em pastas" não equivalia a MVC — a Fase 3 precisou **extrair** a lógica dos blueprints para `controllers/` e **conectar** os `services/` existentes (que estavam parcialmente desconectados, como `notification_service.py` com credenciais hardcoded e `utils/helpers.py` majoritariamente morto). A `mvc-guidelines.md` inclui a estratégia "parcialmente camadas, porém quebrado": reconciliar e elevar as camadas existentes em vez de recriar do zero.
 - **Shadowing de módulo.** O pacote `database/` (com `__init__.py` vazio) sombreamento o módulo `database.py`, causando `ImportError`. A refatoração resolveu isso reexportando a API pública em `database/__init__.py` a partir de `database/db.py` e removendo o módulo flat legado.
 - **Precedência das recomendações CRITICAL/HIGH sobre preservação de contratos.** Na primeira execução da Fase 3 no `code-smells-project`, a regra de preservar contratos externos levou o agente a proteger apenas `POST /admin/reset-db` e manter `GET /usuarios` e `GET /usuarios/<id>` abertos, contrariando a `Recommendation` do achado `HIGH` no relatório (`reports/audit-project-1.md`). A Regra 5 e a Fase 3 do `SKILL.md` (além de `mvc-guidelines.md` e `refactoring-playbook.md`) foram ajustadas para exigir a aplicação **por inteiro** de cada `Recommendation` `CRITICAL`/`HIGH`, deixando explícito que ela **prevalece** sobre a preservação de contratos quando as duas conflitam (ex.: retornar `401`/`403` em rotas protegidas, remover campos sensíveis ou remover backdoors como `POST /admin/query`), e a refatoração/validação foi reexecutada no `code-smells-project`.
+- **Bloqueio de escalação de privilégio em `POST /users` e `PUT /users/<id>` (`task-manager-api`).** Na primeira refatoração do `task-manager-api`, apenas `DELETE /users/<id>` e `PUT/DELETE /categories/<id>` receberam `@requires_admin`, enquanto `POST /users` e `PUT /users/<id>` permaneceram abertos e aceitando `role` no corpo — permitindo que um anônimo criasse ou promovesse um `admin`, obtivesse um token válido via `/login` e voltasse a excluir usuários. A Fase 3 do `SKILL.md`, o `mvc-guidelines.md` e o `refactoring-playbook.md` (novo **Pattern 11** + checklist **Anti-Escalation** na validação) foram reforçados para exigir proteção integral de todo o ciclo de gestão de usuários e `role`. Na reexecução em `task-manager-api`, `POST /users` e `PUT /users/<id>` passaram a exigir `@requires_admin`, `requires_admin` passou a validar `user.is_admin()` (`role == "admin"`) preenchendo `g.current_user`, e `UserController` passou a exigir `actor.is_admin()` como defesa em profundidade.
 
 ## Resultados
 
@@ -363,7 +364,7 @@ utils/helpers.py                # 116 linhas — código morto, imports não usa
 seed.py                         #  99 linhas
 ```
 
-**Depois (MVC completo com config/controllers/middlewares, ~1326 LOC em 25 arquivos):**
+**Depois (MVC completo com config/controllers/middlewares, ~1352 LOC em 25 arquivos):**
 ```text
 app.py                          #  64 linhas — composition root (create_app factory)
 .env.example                    #  17 linhas — documentação de variáveis de ambiente
@@ -374,18 +375,18 @@ models/task.py                  #  44 linhas — FK ondelete CASCADE/SET NULL, i
 models/category.py              #  21 linhas
 models/__init__.py              #   3 linhas — registra ORM models
 routes/task_routes.py           #  60 linhas — blueprint fino → TaskController
-routes/user_routes.py           #  58 linhas — blueprint fino → UserController + @requires_admin
+routes/user_routes.py           #  60 linhas — blueprint fino → UserController + @requires_admin (POST/PUT/DELETE)
 routes/report_routes.py         #  50 linhas — blueprint fino → ReportController + @requires_admin
 routes/__init__.py              #   1 linha
-controllers/task_controller.py  # 200 linhas — orquestração CRUD + joinedload (elimina N+1)
-controllers/user_controller.py  # 153 linhas — auth, validação, registro
+controllers/task_controller.py  # 206 linhas — orquestração CRUD + joinedload (elimina N+1)
+controllers/user_controller.py  # 163 linhas — auth, validação, registro/atualização com guard de admin
 controllers/report_controller.py#  64 linhas — delega para ReportService
 controllers/__init__.py         #   1 linha
 services/auth_service.py        #  34 linhas — HMAC token generation + verification
 services/notification_service.py#  65 linhas — SMTP via config, logging estruturado
 services/report_service.py      # 163 linhas — agregação com joinedload/subqueryload (elimina N+1)
 services/__init__.py            #   1 linha
-middlewares/auth_middleware.py  #  44 linhas — @requires_auth / @requires_admin guards
+middlewares/auth_middleware.py  #  52 linhas — @requires_auth / @requires_admin (`user.is_admin()`)
 middlewares/error_handler.py    #  26 linhas — centralized AppError → HTTP mapping
 middlewares/__init__.py         #   1 linha
 utils/exceptions.py             #  33 linhas — typed errors (ValidationError, UnauthorizedError, etc.)
@@ -395,7 +396,7 @@ seed.py                         # 112 linhas — modernizado com SQLAlchemy 2.0 
 ```
 
 **Destaques da refatoração:**
-- Rotas reduzidas de **733 → 168 linhas** (77% de redução) ao extrair lógica para `controllers/`
+- Rotas reduzidas de **733 → 170 linhas** (77% de redução) ao extrair lógica para `controllers/`
 - `utils/helpers.py` (116 linhas, majoritariamente código morto) eliminado — funcionalidades úteis redistribuídas para `config/settings.py` (constantes) e `utils/exceptions.py` + `utils/time.py`
 - `database.py` (3 linhas, sem FK) substituído por `database/__init__.py` (34 linhas, com `PRAGMA foreign_keys=ON`)
 - Adicionados `config/`, `controllers/`, `middlewares/`, `services/auth_service.py`, `services/report_service.py`
@@ -432,31 +433,48 @@ seed.py                         # 112 linhas — modernizado com SQLAlchemy 2.0 
 ### Logs de Validação — task-manager-api
 
 ```text
-# Boot + seed + endpoints após refatoração
+# Boot + seed + endpoints + anti-escalação após reexecução da Fase 3
 $ python seed.py
 Seed concluído com sucesso!
   3 usuários
   4 categorias
   10 tasks
 
-$ python -c "from app import create_app; app = create_app()"
-✓ App boot successful
+$ python -m compileall -q app.py seed.py config database models controllers routes services middlewares utils
 
-GET  /health             → 200 {"status":"ok","timestamp":"2026-12-03 03:15:49.002645"}
-GET  /tasks              → 200 (10 items, includes user_name, category_name, overdue)
-GET  /users              → 200 (3 items, password NOT in payload ✓)
-GET  /categories         → 200 (4 items, with task_count via subqueryload)
-GET  /reports/summary    → 200 (aggregated stats with user_productivity)
-POST /login              → 200 {"message":"Login realizado com sucesso","user":{...},"token":"1:9d9d3c..."}
-DELETE /users/2 (admin)  → 200 {"message":"Usuário deletado com sucesso"}
-DELETE /users/3 (no token)→ 401 {"error":"Token de autenticação ausente"}
+GET  /health                       → 200 {"status":"ok","timestamp":"..."}
+GET  /tasks                        → 200 (10 items, includes user_name, category_name, overdue)
+GET  /tasks/search?priority=invalid→ 400 {"error":"Prioridade inválida"}
+GET  /users                        → 200 (3 items, password NOT in payload ✓)
+GET  /categories                   → 200 (4 items, with task_count via subqueryload)
+GET  /reports/summary              → 200 (aggregated stats with user_productivity)
+POST /login (admin joao@email.com) → 200 {"message":"Login realizado com sucesso","user":{...},"token":"1:..."}
+POST /login (user maria@email.com) → 200
+POST /login (manager pedro@...)    → 200
+
+# Proteção integral & anti-escalação em POST/PUT/DELETE /users e /categories
+POST   /users (sem token, role=admin)       → 401 {"error":"Token de autenticação ausente"}
+POST   /users (token user, role=admin)      → 403 {"error":"Acesso negado: requer papel de admin"}
+POST   /users (token manager, role=admin)   → 403 {"error":"Acesso negado: requer papel de admin"}
+POST   /users (token falso fake-jwt-token-1)→ 401 {"error":"Token inválido ou expirado"}
+PUT    /users/2 (sem token, role=admin)     → 401 {"error":"Token de autenticação ausente"}
+PUT    /users/2 (token user, role=admin)    → 403 {"error":"Acesso negado: requer papel de admin"}
+PUT    /users/3 (token manager, role=admin) → 403 {"error":"Acesso negado: requer papel de admin"}
+DELETE /users/2 (sem token)                 → 401 {"error":"Token de autenticação ausente"}
+DELETE /users/2 (token user)                → 403 {"error":"Acesso negado: requer papel de admin"}
+POST   /users (token admin)                 → 201 (user criado sem password no payload)
+PUT    /users/<id> (token admin)            → 200
+DELETE /users/<id> (token admin)            → 200 {"message":"Usuário deletado com sucesso"}
+PUT    /categories/1 (sem token)            → 401
+DELETE /categories/1 (sem token)            → 401
+PUT    /categories/1 (token admin)          → 200
 ```
 
 ### Observações sobre Comportamento em Stacks Diferentes
 
 - **Monólito completo (code-smells-project):** a skill identificou 23 findings, incluindo a detecção de que a camada MVC nova já existia mas não estava conectada — um perfil "half-migration broken" que exige reconciliação em vez de recriação.
 - **God Class em outra stack (ecommerce-api-legacy, Node.js/Express):** a skill detectou o mesmo perfil de "God Class" do projeto 1, mas em JavaScript. A Fase 3 se adaptou à stack: transformou o *callback hell* (`sqlite3` error-first, 4 níveis aninhados) em `async/await` centralizado em repositórios; substituiu o `badCrypto` por uma KDF salteada (`node:crypto scryptSync` + `timingSafeEqual`); moveu todas as credenciais para env vars com defaults de desenvolvimento documentados; e adicionou transação atômica + `foreign keys` + guard de token Bearer nos endpoints admin/destrutivos — sem quebrar o contrato HTTP original. Isso prova que a skill é agnóstica de tecnologia (14 findings, aplicação validada rodando).
-- **Projeto parcialmente organizado (task-manager-api, Python/Flask):** a skill detectou 15 findings mesmo em um projeto que já possuía separação `models/routes/services/utils`. O ponto crítico: os "routes" funcionavam como **God Controllers** (299+211+223 = 733 linhas com ORM, validação, hashing e regra de negócio embutidos), e `services/` e `utils/` existiam mas estavam parcialmente desconectados (`helpers.py` com 116 linhas majoritariamente mortas, `notification_service.py` com credenciais hardcoded). A Fase 3 se adaptou ao perfil "parcialmente camadas, porém quebrado": em vez de recriar a estrutura do zero, **extraiu** a lógica dos blueprints gordos para `controllers/` (reduzindo as rotas de 733→168 linhas), **conectou** `config/settings.py` (env vars + `.env.example`), **substituiu** MD5 por `pbkdf2:sha256` (werkzeug), **eliminou** a exposição do hash no `to_dict()`, **adicionou** `middlewares/auth_middleware.py` com guards `@requires_admin` nas rotas destrutivas, **habilitou** `PRAGMA foreign_keys=ON` com `ondelete` policies nos FKs, **substituiu** `datetime.utcnow()` por `utils/time.py` e `Model.query.get()` por `db.session.get()`, **resolveu** os N+1 com `joinedload`/`subqueryload`, **centralizou** o tratamento de erros, **removeu** `marshmallow`/`requests` não usados e **modernizou** o `seed.py` com a API de delete do SQLAlchemy 2.0. A aplicação sobe sem erros e todos os endpoints respondem corretamente com autenticação funcional.
+- **Projeto parcialmente organizado (task-manager-api, Python/Flask):** a skill detectou 15 findings mesmo em um projeto que já possuía separação `models/routes/services/utils`. O ponto crítico: os "routes" funcionavam como **God Controllers** (299+211+223 = 733 linhas com ORM, validação, hashing e regra de negócio embutidos), e `services/` e `utils/` existiam mas estavam parcialmente desconectados (`helpers.py` com 116 linhas majoritariamente mortas, `notification_service.py` com credenciais hardcoded). A Fase 3 se adaptou ao perfil "parcialmente camadas, porém quebrado": em vez de recriar a estrutura do zero, **extraiu** a lógica dos blueprints gordos para `controllers/` (reduzindo as rotas de 733→170 linhas), **conectou** `config/settings.py` (env vars + `.env.example`), **substituiu** MD5 por `pbkdf2:sha256` (werkzeug), **eliminou** a exposição do hash no `to_dict()`, **adicionou** `middlewares/auth_middleware.py` com guarda `@requires_admin` (`user.is_admin()`) aplicada por inteiro em `POST /users`, `PUT /users/<id>`, `DELETE /users/<id>`, `PUT /categories/<id>` e `DELETE /categories/<id>` (plus defesa em profundidade no `UserController` contra atribuição de `role` por não-admins), **habilitou** `PRAGMA foreign_keys=ON` com `ondelete` policies nos FKs, **substituiu** `datetime.utcnow()` por `utils/time.py` e `Model.query.get()` por `db.session.get()`, **resolveu** os N+1 com `joinedload`/`subqueryload`, **centralizou** o tratamento de erros, **removeu** `marshmallow`/`requests` não usados e **modernizou** o `seed.py` com a API de delete do SQLAlchemy 2.0. A aplicação sobe sem erros e todos os endpoints respondem corretamente com autenticação funcional e sem brecha de escalação de privilégio.
 
 ## Como Executar
 
@@ -545,5 +563,9 @@ python app.py
 curl http://127.0.0.1:5000/health
 curl http://127.0.0.1:5000/tasks
 curl http://127.0.0.1:5000/users
-curl -X POST http://127.0.0.1:5000/login -H "Content-Type: application/json" -d '{"email":"joao@email.com","password":"1234"}'
+# Tentativa anônima de criar admin é bloqueada (401):
+curl -X POST http://127.0.0.1:5000/users -H "Content-Type: application/json" -d '{"name":"Atk","email":"a@b.com","password":"1234","role":"admin"}'
+# Login como admin e criação/atualização autenticada:
+TOKEN=$(curl -s -X POST http://127.0.0.1:5000/login -H "Content-Type: application/json" -d '{"email":"joao@email.com","password":"1234"}' | python -c "import sys,json; print(json.load(sys.stdin)['token'])")
+curl -X POST http://127.0.0.1:5000/users -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"name":"Novo","email":"novo@email.com","password":"1234","role":"user"}'
 ```

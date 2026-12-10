@@ -74,21 +74,11 @@ qualquer pessoa que leia o código.
 Recommendation: Ler host/porta/usuário/senha de SMTP de variáveis de ambiente;
 quando ausentes, ignorar o envio graciosamente (log em vez de falhar).
 
-### [CRITICAL] Ausência de Autenticação em Endpoints Destrutivos/Admin + Token Falsificado (`AP-CRIT-03`)
-File: `routes/user_routes.py:135` (`DELETE /users/<id>`); `routes/user_routes.py:186` + `routes/user_routes.py:210` (`/login`); `routes/report_routes.py:191` (`PUT /categories/<id>`); `routes/report_routes.py:212` (`DELETE /categories/<id>`)
-Description: A exclusão de usuário (`delete_user`, linha 135) e a
-atualização/exclusão de categorias (`update_category` linha 191, `delete_category`
-linha 212) **não possuem nenhuma verificação de autenticação ou de papel**.
-Além disso, `/login` (linha 186) emite o token previsível
-`'fake-jwt-token-' + str(user.id)` (linha 210) — trivialmente falsificável — e
-não existe nenhum middleware de verificação de token em todo o projeto
-(consulta `grep` por `verify_token`/`Authorization`/`Bearer` retornou vazio).
-Impact: Qualquer ator não autenticado pode excluir qualquer usuário, alterar ou
-excluir categorias e forjar tokens de qualquer usuário apenas conhecendo o `id`.
-Perda de dados destrutiva e escalável.
-Recommendation: Implementar assinatura/verificação real de token (HMAC/JWT com
-`SECRET_KEY` de ambiente) e middlewares de autenticação/autorização em rotas
-destrutivas e administrativas; remover ou proteger estritamente o token falso.
+### [CRITICAL] Ausência de Autenticação em Endpoints Destrutivos/Admin + Escalação de Privilégio + Token Falsificado (`AP-CRIT-03`)
+File: `routes/user_routes.py:42-90` (`POST /users` aceitando `role` sem auth); `routes/user_routes.py:92-132` (`PUT /users/<id>` aceitando `role` sem auth); `routes/user_routes.py:135` (`DELETE /users/<id>`); `routes/user_routes.py:186` + `routes/user_routes.py:210` (`/login`); `routes/report_routes.py:191` (`PUT /categories/<id>`); `routes/report_routes.py:212` (`DELETE /categories/<id>`)
+Description: A criação de usuários (`create_user`, linhas 42-90) e a atualização (`update_user`, linhas 92-132) **não exigem autenticação** e ainda **aceitam `role` arbitrário no corpo JSON** (`user.role = role` / `data['role']`), permitindo que qualquer anônimo crie ou promova um `admin`. Somado a isso, a exclusão de usuário (`delete_user`, linha 135) e a atualização/exclusão de categorias (`update_category` linha 191, `delete_category` linha 212) **não possuem nenhuma verificação de autenticação ou de papel**. Além disso, `/login` (linha 186) emite o token previsível `'fake-jwt-token-' + str(user.id)` (linha 210) — trivialmente falsificável — e não existe nenhum middleware de verificação de token em todo o projeto (consulta `grep` por `verify_token`/`Authorization`/`Bearer` retornou vazio).
+Impact: Qualquer ator não autenticado pode criar um usuário `admin` via `POST /users` (ou promover um usuário via `PUT /users/<id>`), excluir qualquer usuário, alterar ou excluir categorias e forjar tokens de qualquer usuário apenas conhecendo o `id`. Perda de dados destrutiva e escalável.
+Recommendation: Implementar assinatura/verificação real de token (HMAC/JWT com `SECRET_KEY` de ambiente) e middlewares de autenticação/autorização (`@requires_admin`) em **todas** as rotas destrutivas, administrativas e de gestão de usuários (`POST /users`, `PUT /users/<id>`, `DELETE /users/<id>`, `PUT /categories/<id>`, `DELETE /categories/<id>`), além de bloquear atribuição/alteração de `role` sem ator `admin` verificado (defense-in-depth no controller) e remover o token falso.
 
 ### [CRITICAL] Hash de Senha Vazado nas Respostas da API (`AP-CRIT-02`)
 File: `models/user.py:16-22` (campo exposto em `models/user.py:21`)

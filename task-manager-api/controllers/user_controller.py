@@ -42,17 +42,20 @@ class UserController:
         return data
 
     @staticmethod
-    def create_user(data: dict):
+    def create_user(data: dict, actor=None):
+        if actor is None or not actor.is_admin():
+            raise ForbiddenError("Acesso negado: apenas administradores podem criar usuários")
+
         name = data.get("name")
         email = data.get("email")
         password = data.get("password")
         role = data.get("role", "user")
 
-        if not name:
+        if not name or not isinstance(name, str) or not name.strip():
             raise ValidationError("Nome é obrigatório")
-        if not email:
+        if not email or not isinstance(email, str):
             raise ValidationError("Email é obrigatório")
-        if not password:
+        if not password or not isinstance(password, str):
             raise ValidationError("Senha é obrigatória")
 
         if not _EMAIL_RE.match(email):
@@ -68,7 +71,7 @@ class UserController:
             raise ValidationError("Role inválido")
 
         user = User()
-        user.name = name
+        user.name = name.strip()
         user.email = email
         user.set_password(password)
         user.role = role
@@ -78,16 +81,21 @@ class UserController:
         return user
 
     @staticmethod
-    def update_user(user_id: int, data: dict):
+    def update_user(user_id: int, data: dict, actor=None):
+        if actor is None or not actor.is_admin():
+            raise ForbiddenError("Acesso negado: apenas administradores podem atualizar usuários")
+
         user = db.session.get(User, user_id)
         if not user:
             raise NotFoundError("Usuário não encontrado")
 
         if "name" in data:
-            user.name = data["name"]
+            if not data["name"] or not isinstance(data["name"], str) or not data["name"].strip():
+                raise ValidationError("Nome é obrigatório")
+            user.name = data["name"].strip()
 
         if "email" in data:
-            if not _EMAIL_RE.match(data["email"]):
+            if not isinstance(data["email"], str) or not _EMAIL_RE.match(data["email"]):
                 raise ValidationError("Email inválido")
             existing = db.session.query(User).filter_by(email=data["email"]).first()
             if existing and existing.id != user_id:
@@ -95,7 +103,7 @@ class UserController:
             user.email = data["email"]
 
         if "password" in data:
-            if len(data["password"]) < settings.MIN_PASSWORD_LENGTH:
+            if not isinstance(data["password"], str) or len(data["password"]) < settings.MIN_PASSWORD_LENGTH:
                 raise ValidationError("Senha muito curta")
             user.set_password(data["password"])
 
@@ -105,6 +113,8 @@ class UserController:
             user.role = data["role"]
 
         if "active" in data:
+            if not isinstance(data["active"], bool):
+                raise ValidationError("Campo active deve ser booleano")
             user.active = data["active"]
 
         db.session.commit()
