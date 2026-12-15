@@ -298,6 +298,8 @@ Repeated overdue checks (`if t.due_date < datetime.utcnow() and t.status not in 
 
 When Phase 2 reports `AP-CRIT-03` (missing authentication/authorization or predictable tokens), protecting **only** `DELETE /users/<id>` or `/admin/*` is **insufficient** if `POST /users` or `PUT /users/<id>` remains unauthenticated and accepts `role` (or `tipo`) in the request body—an anonymous attacker can create an `admin` (or promote an existing account), call `/login` for a real token, and bypass every `@requires_admin` guard.
 
+**Static shared tokens are still fake auth.** A guard that compares the request token against a fixed shared secret — `token !== config.authToken` with an env-driven default such as `AUTH_TOKEN=dev_admin_token` — does **not** remediate `AP-CRIT-03`, even when the secret comes from an environment variable: the token is guessable and leakable, carries no identity or expiry, and cannot be revoked per user. The remediation is cryptographic **signing + verification** (HMAC/JWT from `SECRET_KEY`) in every stack — Python and Node alike.
+
 **Before (Python Flask):**
 ```python
 @user_bp.route("/users", methods=["POST"])
@@ -359,8 +361,59 @@ def update_user(user_id: int, data: dict, actor=None):
 ```
 > **Note for public signup flows:** Only if a domain explicitly requires public self-registration on `POST /users` (e.g., `POST /usuarios` for e-commerce customers), either reject any elevated `role`/`tipo` (`403`) when `actor` is missing or not admin, or ignore `role` completely and force `"user"`/`"cliente"`. User update (`PUT /users/<id>`) and user deletion (`DELETE /users/<id>`) MUST always require authentication and admin authorization (or strict self-ownership with `role` completely forbidden for non-admins). When `AP-CRIT-03` recommends protecting user/admin endpoints with `requires_admin`, apply `@requires_admin` to `POST /users`, `PUT /users/<id>`, and `DELETE /users/<id>` alike.
 
-**After (Node.js Express):**
-- Sign/verify tokens with `crypto.createHmac('sha256', config.secretKey)` + `crypto.timingSafeEqual` (or `config.authToken` via env), attach `req.user` in `authGuard`, and enforce `adminGuard` on every user-creation/role-update/delete/admin-report route.
+**Before (Node.js Express — static Bearer comparison):**
+```js
+// middlewares/authGuard.js — fixed shared token: STILL AP-CRIT-03 (fake auth)
+function authGuard(req, res, next) {
+    const header = req.headers.authorization || '';
+    const [scheme, token] = header.split(' ');
+    if (scheme !== 'Bearer' || token !== config.authToken) {
+        // ^ fixed secret (default 'dev_admin_token'): no identity, no expiry
+        return next(new AppError('Não autorizado', 401));
+    }
+    return next();
+}
+```
+
+**After (Node.js Express — signed tokens, identity & role):**
+```js
+// services/authService.js — HMAC-SHA256 with node:crypto (stdlib only)
+function createToken(user) {
+    const now = Math.floor(Date.now() / 1000);
+    const payload = { sub: user.id, role: user.role, iat: now, exp: now + config.tokenTtlSeconds };
+    const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+    const signature = crypto.createHmac('sha256', config.secretKey).update(body).digest('base64url');
+    return `${body}.${signature}`;
+}
+
+function verifyToken(token) {
+    const [body, signature] = String(token || '').split('.');
+    if (!body || !signature) return null;
+    const expected = crypto.createHmac('sha256', config.secretKey).update(body).digest();
+    const provided = Buffer.from(signature, 'base64url');
+    if (expected.length !== provided.length || !crypto.timingSafeEqual(expected, provided)) return null;
+    let payload;
+    try { payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')); } catch { return null; }
+    if (!payload || typeof payload.exp !== 'number' || payload.exp < Math.floor(Date.now() / 1000)) return null;
+    return payload;
+}
+
+// middlewares/authGuard.js — real verification; attaches identity + enforces role
+function authGuard(req, res, next) {
+    const header = req.headers.authorization || '';
+    const [scheme, token] = header.split(' ');
+    const payload = scheme === 'Bearer' ? verifyToken(token) : null;
+    if (!payload) return next(new AppError('Não autorizado', 401));
+    if (payload.role !== 'admin') return next(new AppError('Acesso restrito a administradores', 403));
+    req.user = payload;
+    return next();
+}
+```
+
+**Token rules (apply to any stack):**
+- Never compare the request token against a static shared secret, and never ship a static default token (`dev_admin_token`, `AUTH_TOKEN`); `SECRET_KEY` comes from env (a random-per-boot dev default is fine — the point is that no fixed shared secret exists in source or docs).
+- Sign with HMAC-SHA256 (or JWT), carry identity (`sub`) + role + expiry (`exp`), and compare in constant time (`crypto.timingSafeEqual` / `hmac.compare_digest`).
+- Attach the verified identity (`req.user` / `g.current_user`) and enforce the role on every privileged route; issue tokens through a real login path so the guard is usable and testable.
 
 ---
 
@@ -382,4 +435,9 @@ After refactoring, execute **all** of the following verification steps:
      - `POST /users` (or `POST /usuarios`) and `PUT /users/<id>` reject unauthenticated requests (`401` when `@requires_admin` applies, or `403` if public signup forbids elevated `role`) and reject non-admin role creation/elevation (`403`).
      - An anonymous caller CANNOT create an `admin` user via `POST /users`, CANNOT promote a user to `admin` via `PUT /users/<id>`, and CANNOT log in as a newly created/promoted user to call `DELETE /users/<id>` or `/categories/<id>`.
      - An authenticated `admin` token succeeds on `POST /users`, `PUT /users/<id>`, `DELETE /users/<id>`, and admin routes.
+   - **Signed-Token Check (Mandatory whenever auth guards exist):** Verify at runtime that:
+     - A valid signed token succeeds on every protected/admin route.
+     - A missing/malformed `Authorization` header, a forged or tampered signature, and an expired token each return `401`.
+     - A legacy static shared token (e.g., `dev_admin_token` / `AUTH_TOKEN`) returns `401` — static token comparison must not exist anywhere in the refactored code.
+     - A valid token with a non-admin role returns `403` on admin-only routes.
    - Confirm all originally reported `CRITICAL`/`HIGH`/`MEDIUM`/`LOW` findings and deprecated APIs are eliminated.

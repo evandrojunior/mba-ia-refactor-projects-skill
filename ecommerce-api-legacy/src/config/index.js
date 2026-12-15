@@ -17,10 +17,10 @@ const config = {
     dbPass: process.env.DB_PASS || 'dev_insecure_default',
     paymentGatewayKey: process.env.PAYMENT_GATEWAY_KEY || 'dev_gateway_key_placeholder',
     smtpUser: process.env.SMTP_USER || 'no-reply@localhost.local',
-    // Bearer token guarding administrative/destructive endpoints.
-    authToken: process.env.AUTH_TOKEN || 'dev_admin_token',
     // Secret for the auth layer / token signing. Random per boot by default.
     secretKey: process.env.SECRET_KEY || crypto.randomBytes(32).toString('hex'),
+    // Lifetime (seconds) of issued auth tokens.
+    tokenTtlSeconds: Number(process.env.TOKEN_TTL_SECONDS) || 3600,
     debug: asBool(process.env.DEBUG, false),
 };
 

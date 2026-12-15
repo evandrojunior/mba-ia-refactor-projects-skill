@@ -31,8 +31,9 @@ Audit every source file against the catalog below. Every reported finding **must
 - **Signals:**
   - Destructive or administrative routes without auth/role checks (`/admin/reset-db`, `/admin/query`, `/admin/financial-report`, `DELETE /users/:id`).
   - Mock/predictable authentication tokens in production paths (e.g., `'fake-jwt-token-' + str(user.id)`), or missing token verification middleware on protected resources.
+  - Static shared-token comparison used as "auth": `token === config.authToken` / `process.env.AUTH_TOKEN` with a fixed or dev default (e.g., `dev_admin_token`) — an env-driven static token is still fake auth (guessable, no identity, no expiry).
 - **Impact:** Any unauthenticated actor can wipe data, access private reports, or impersonate users.
-- **Remediation:** Implement real token signing/verification (HMAC/JWT using `SECRET_KEY` from env) and authentication/role-authorization middlewares on admin and mutating routes; remove or strictly guard destructive reset endpoints.
+- **Remediation:** Implement real token signing/verification (HMAC/JWT signed with `SECRET_KEY` from env, carrying identity + expiry, compared in constant time) and authentication/role-authorization middlewares on admin and mutating routes; issue tokens through a real login path; never accept a static shared-token comparison as remediation; remove or strictly guard destructive reset endpoints.
 
 ### 4. God Class / God Module — Severe MVC Violation (`AP-CRIT-04`)
 - **Signals:**

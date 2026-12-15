@@ -1,5 +1,15 @@
 @baseUrl = http://localhost:3000
-@adminToken = dev_admin_token
+
+### Login (emite token HMAC-SHA256 assinado e o captura para as rotas admin)
+POST {{baseUrl}}/api/login
+Content-Type: application/json
+
+{
+  "email": "leonan@fullcycle.com.br",
+  "password": "123"
+}
+
+> {% client.global.set("adminToken", response.body.token); %}
 
 ### Checkout - sucesso (novo usuário, cartão VISA 4...)
 POST {{baseUrl}}/api/checkout
@@ -25,10 +35,10 @@ Content-Type: application/json
   "card": "5111222233334444"
 }
 
-### Relatório financeiro administrativo (requer token Bearer)
+### Relatório financeiro administrativo (requer token assinado via Bearer)
 GET {{baseUrl}}/api/admin/financial-report
 Authorization: Bearer {{adminToken}}
 
-### Deletar usuário (requer token Bearer; remove em cascata matrículas e pagamentos)
+### Deletar usuário (requer token assinado de admin; remove em cascata matrículas e pagamentos)
 DELETE {{baseUrl}}/api/users/1
 Authorization: Bearer {{adminToken}}

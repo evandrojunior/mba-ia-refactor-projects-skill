@@ -1,5 +1,7 @@
 const crypto = require('node:crypto');
 
+const { config } = require('../config');
+
 // Salted, adaptive password hashing with the Node.js standard library
 // (replaces the homegrown, deterministic, unsalted `badCrypto` truncating
 // base64 loop — AP-HIGH-01). Stored format: `scrypt$<saltHex>$<keyHex>`.
@@ -23,4 +25,38 @@ function verifyPassword(password, storedHash) {
     return keyBuf.length === derived.length && crypto.timingSafeEqual(keyBuf, derived);
 }
 
-module.exports = { hashPassword, verifyPassword };
+// --- Token signing/verification (AP-CRIT-03) ---------------------------------
+// HMAC-SHA256 over a base64url JSON payload {sub, role, iat, exp}, compared in
+// constant time. Real signed tokens replace the legacy static Bearer
+// comparison: identity + expiry, no fixed shared secret.
+
+function createToken(user) {
+    const now = Math.floor(Date.now() / 1000);
+    const payload = { sub: user.id, role: user.role, iat: now, exp: now + config.tokenTtlSeconds };
+    const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+    const signature = crypto.createHmac('sha256', config.secretKey).update(body).digest('base64url');
+    return `${body}.${signature}`;
+}
+
+function verifyToken(token) {
+    if (!token || typeof token !== 'string') return null;
+    const [body, signature] = token.split('.');
+    if (!body || !signature) return null;
+    const expected = crypto.createHmac('sha256', config.secretKey).update(body).digest();
+    const provided = Buffer.from(signature, 'base64url');
+    if (expected.length !== provided.length || !crypto.timingSafeEqual(expected, provided)) {
+        return null;
+    }
+    let payload;
+    try {
+        payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    } catch {
+        return null;
+    }
+    if (!payload || typeof payload.exp !== 'number' || payload.exp < Math.floor(Date.now() / 1000)) {
+        return null;
+    }
+    return payload;
+}
+
+module.exports = { hashPassword, verifyPassword, createToken, verifyToken };
