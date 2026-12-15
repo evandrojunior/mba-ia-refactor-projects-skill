@@ -10,19 +10,21 @@ from utils.exceptions import UnauthorizedError, ForbiddenError
 
 
 def _authenticate_request():
-    """Validate Bearer token, load active user, and bind to `g.current_user`."""
+    """Validate the signed Bearer token, load the active user, bind `g.current_user`."""
     auth_header = request.headers.get("Authorization", "")
     if not auth_header.startswith("Bearer "):
         raise UnauthorizedError("Token de autenticação ausente")
     token = auth_header[7:]
-    user_id = verify_token(token)
-    if user_id is None:
+    payload = verify_token(token)
+    if payload is None:
         raise UnauthorizedError("Token inválido ou expirado")
 
     from models.user import User
     from database import db
 
-    user = db.session.get(User, user_id)
+    # The token is only a credential: the user is re-loaded from the database so
+    # deactivation and role changes take effect immediately.
+    user = db.session.get(User, payload.get("sub"))
     if not user:
         raise UnauthorizedError("Token inválido ou expirado")
     if not user.active:
