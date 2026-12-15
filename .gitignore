@@ -11,6 +11,6 @@ venv/
 *.db
 instance/
 
-*/.qwen/tmp/*
+**/.qwen/tmp/*
 
 **/.DS_Store
