@@ -65,6 +65,6 @@ def verify_token(token: str):
         payload = json.loads(base64.urlsafe_b64decode(body.encode()))
     except (ValueError, json.JSONDecodeError):
         return None
-    if payload.get("exp", 0) < time.time():
+    if payload.get("exp", 0) <= time.time():
         return None
     return payload

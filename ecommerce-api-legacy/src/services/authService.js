@@ -53,7 +53,8 @@ function verifyToken(token) {
     } catch {
         return null;
     }
-    if (!payload || typeof payload.exp !== 'number' || payload.exp < Math.floor(Date.now() / 1000)) {
+    // `exp` is the instant the token stops being valid: reject as soon as now reaches it.
+    if (!payload || typeof payload.exp !== 'number' || payload.exp <= Math.floor(Date.now() / 1000)) {
         return null;
     }
     return payload;

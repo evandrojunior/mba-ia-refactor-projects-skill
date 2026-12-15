@@ -394,7 +394,7 @@ function verifyToken(token) {
     if (expected.length !== provided.length || !crypto.timingSafeEqual(expected, provided)) return null;
     let payload;
     try { payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')); } catch { return null; }
-    if (!payload || typeof payload.exp !== 'number' || payload.exp < Math.floor(Date.now() / 1000)) return null;
+    if (!payload || typeof payload.exp !== 'number' || payload.exp <= Math.floor(Date.now() / 1000)) return null;
     return payload;
 }
 
