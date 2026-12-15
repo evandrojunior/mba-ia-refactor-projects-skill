@@ -12,7 +12,7 @@ from utils.exceptions import (
     UnauthorizedError,
     ForbiddenError,
 )
-from services.auth_service import generate_token
+from services.auth_service import create_token
 from sqlalchemy.orm import joinedload
 
 
@@ -197,5 +197,5 @@ class UserController:
         return {
             "message": "Login realizado com sucesso",
             "user": user.to_dict(),
-            "token": generate_token(user.id),
+            "token": create_token(user.id, user.role),
         }

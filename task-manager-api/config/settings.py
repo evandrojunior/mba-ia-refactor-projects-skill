@@ -16,6 +16,8 @@ class Settings:
     """
 
     SECRET_KEY: str = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
+    # Lifetime (seconds) of issued auth tokens.
+    TOKEN_TTL_SECONDS: int = int(os.environ.get("TOKEN_TTL_SECONDS", "3600"))
     DEBUG: bool = os.environ.get("FLASK_DEBUG", "false").lower() == "true"
     DB_PATH: str = os.environ.get("DB_PATH", "tasks.db")
     PORT: int = int(os.environ.get("PORT", "5000"))

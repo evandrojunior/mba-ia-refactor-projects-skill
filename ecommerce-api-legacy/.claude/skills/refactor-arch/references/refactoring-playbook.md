@@ -413,6 +413,7 @@ function authGuard(req, res, next) {
 **Token rules (apply to any stack):**
 - Never compare the request token against a static shared secret, and never ship a static default token (`dev_admin_token`, `AUTH_TOKEN`); `SECRET_KEY` comes from env (a random-per-boot dev default is fine — the point is that no fixed shared secret exists in source or docs).
 - Sign with HMAC-SHA256 (or JWT), carry identity (`sub`) + role + expiry (`exp`), and compare in constant time (`crypto.timingSafeEqual` / `hmac.compare_digest`).
+- **Compare bytes, never `str`:** Python's `hmac.compare_digest` raises `TypeError` when either argument is a non-ASCII `str`, so a malformed `Authorization: Bearer <não-ascii>` header escapes the verification `try` and becomes a `500` instead of the required `401`. Encode both sides (`compare_digest(expected.encode(), provided.encode())`) — never rely on the `str` overload.
 - Attach the verified identity (`req.user` / `g.current_user`) and enforce the role on every privileged route; issue tokens through a real login path so the guard is usable and testable.
 
 ---
@@ -437,7 +438,7 @@ After refactoring, execute **all** of the following verification steps:
      - An authenticated `admin` token succeeds on `POST /users`, `PUT /users/<id>`, `DELETE /users/<id>`, and admin routes.
    - **Signed-Token Check (Mandatory whenever auth guards exist):** Verify at runtime that:
      - A valid signed token succeeds on every protected/admin route.
-     - A missing/malformed `Authorization` header, a forged or tampered signature, and an expired token each return `401`.
+     - A missing/malformed `Authorization` header, a forged or tampered signature, a non-ASCII signature, and an expired token each return `401`.
      - A legacy static shared token (e.g., `dev_admin_token` / `AUTH_TOKEN`) returns `401` — static token comparison must not exist anywhere in the refactored code.
      - A valid token with a non-admin role returns `403` on admin-only routes.
    - Confirm all originally reported `CRITICAL`/`HIGH`/`MEDIUM`/`LOW` findings and deprecated APIs are eliminated.

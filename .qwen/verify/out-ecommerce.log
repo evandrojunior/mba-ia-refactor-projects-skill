@@ -1,0 +1,34 @@
+=== ecommerce-api-legacy: verificação PR #7 (token assinado HMAC) ===
+--- Boot 1: banco novo, SECRET_KEY fixa, TTL padrão (3600) ---
+PASS  sem header Authorization                                                 status=401
+PASS  esquema Basic (não Bearer)                                              status=401
+PASS  token estático antigo dev_admin_token                                   status=401
+PASS  assinatura adulterada (1 caractere)                                      status=401
+PASS  assinatura não-ASCII 'abc.é' (antes do fix: 500)                       status=401
+PASS  assinado com OUTRO secret                                                status=401
+PASS  exp irado (agora-5, assinatura correta)                                  status=401
+PASS  limite: exp == agora (deve ser rejeitado, exp<=agora)                    status=401
+PASS  login senha errada                                                       status=401
+PASS  role=user em rota admin (GET financial-report)                           status=403
+PASS  role=user em rota admin (DELETE /api/users/1)                            status=403
+PASS  limite: exp==agora+5 com role=user -> assinatura aceita, 403 (não 401)  status=403
+PASS  login admin seed -> 200                                                  status=200
+PASS  claims do token: sub=1, role=admin, exp-iat=3600                         status=1|admin|3600
+PASS  admin válido em rota guardada -> 200                                    status=200
+PASS  admin válido em usuário inexistente -> 404 (guarda passou)             status=404
+PASS  admin válido em DELETE /api/users/1 -> 200 (cascade)                    status=200
+PASS  rota guardada SEM header continua 401 (pós-mutações)                  status=401
+PASS  checkout público sem regressão -> 200                                  status=200
+PASS  rota inexistente -> 404 (errorHandler ok)                                status=404
+--- Boot 2: ADMIN_NAME/EMAIL/PASSWORD via env (override do admin demo) ---
+PASS  credencial demo rejeitada com override ativo                             status=401
+PASS  nova credencial do env emite token -> 200                                status=200
+PASS  token emitido tem role=admin                                             status=admin
+PASS  novo admin em rota guardada -> 200                                       status=200
+--- Boot 3: banco LEGADO (users sem coluna role) -> migração ALTER TABLE ---
+legacy db ok, id=1
+PASS  usuário do banco legado loga após migração -> 200                    status=200
+PASS  usuário legado migra como 'user' (sem promoção automática)           status=user
+PASS  usuário legado em rota admin -> 403                                     status=403
+
+=== RESULTADO ecommerce-api-legacy: 27 passaram, 0 falharam ===
