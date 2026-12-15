@@ -59,7 +59,9 @@ def verify_token(token: str):
         return None
     body, _, signature = token.partition(".")
     esperado = _sign(body)
-    if not hmac.compare_digest(esperado, signature):
+    # `compare_digest` só aceita `str` ASCII; comparar bytes mantém uma
+    # assinatura não-ASCII no caminho do 401 em vez de lançar TypeError.
+    if not hmac.compare_digest(esperado.encode(), signature.encode()):
         return None
     try:
         payload = json.loads(base64.urlsafe_b64decode(body.encode()))

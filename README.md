@@ -283,6 +283,7 @@ POST /admin/query (backdoor antiga)      -> 404
 POST /admin/reset-db (sem token)         -> 401 {"erro": "Autenticação necessária", "sucesso": false}
 POST /admin/reset-db (token cliente)     -> 403 {"erro": "Acesso restrito a administradores", "sucesso": false}
 POST /admin/reset-db (token admin)       -> 200 {"mensagem": "Banco de dados resetado", "sucesso": true}
+POST /admin/reset-db (assinatura não-ASCII) -> 401 {"erro": "Autenticação necessária", "sucesso": false}
 ```
 
 ### Comparação Antes/Depois — ecommerce-api-legacy
@@ -350,6 +351,7 @@ POST /api/login (sem credenciais)                 → 400 {"error":"Bad Request"
 GET  /api/admin/financial-report (sem token)                      → 401 {"error":"Não autorizado"}
 GET  /api/admin/financial-report (Bearer estático dev_admin_token)→ 401 {"error":"Não autorizado"}
 GET  /api/admin/financial-report (assinatura tampered)            → 401 {"error":"Não autorizado"}
+GET  /api/admin/financial-report (assinatura não-ASCII)          → 401 {"error":"Não autorizado"}
 GET  /api/admin/financial-report (token admin válido)             → 200 [ { "course":"Clean Architecture", "revenue":997, ... } ]
 DELETE /api/users/1 (sem token)                                   → 401 {"error":"Não autorizado"}
 DELETE /api/users/1 (token não-admin, usuário do checkout)        → 403 {"error":"Acesso restrito a administradores"}
@@ -491,6 +493,7 @@ POST /users (assinatura adulterada)         → 401 {"error":"Token inválido ou
 POST /users (esquema Basic, não Bearer)     → 401 {"error":"Token de autenticação ausente"}
 POST /users (Bearer estático dev_admin_token) → 401 {"error":"Token inválido ou expirado"}
 POST /users (formato legado "1:<hmac>")     → 401 {"error":"Token inválido ou expirado"}
+POST /users (assinatura não-ASCII "abc.é")  → 401 {"error":"Token inválido ou expirado"}
 POST /users (token expirado, TOKEN_TTL_SECONDS=1 e agora ≥ exp) → 401
 DELETE /categories/4 (token expirado)       → 401
 PUT /users/3 {role:admin} + token manager   → 403 (papel lido do banco, não do token)

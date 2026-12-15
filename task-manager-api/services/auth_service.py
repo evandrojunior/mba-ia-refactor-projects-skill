@@ -39,7 +39,9 @@ def verify_token(token: str):
     if not token or "." not in token:
         return None
     body, _, signature = token.partition(".")
-    if not hmac.compare_digest(_sign(body), signature):
+    # `compare_digest` only accepts ASCII `str`; comparing bytes keeps a
+    # non-ASCII signature on the 401 path instead of raising TypeError.
+    if not hmac.compare_digest(_sign(body).encode(), signature.encode()):
         return None
     try:
         payload = json.loads(base64.urlsafe_b64decode(body.encode()))
