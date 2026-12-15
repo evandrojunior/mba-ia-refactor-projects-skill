@@ -13,4 +13,8 @@ instance/
 
 **/.qwen/tmp/*
 
+# Bateria de verificação em runtime (.qwen/verify): venv e logs de boot são gerados
+.qwen/verify/venv-tasks/
+.qwen/verify/.server-*.log
+
 **/.DS_Store

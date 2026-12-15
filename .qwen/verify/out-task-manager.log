@@ -1,0 +1,52 @@
+=== task-manager-api: verificação PR #8 + #6 (token assinado, guarda último admin) ===
+--- Boot 1: banco novo (seed: joao=admin, maria=user, pedro=manager) ---
+PASS  sem header Authorization                                                 status=401
+PASS  esquema Basic (não Bearer)                                              status=401
+PASS  token estático antigo dev_admin_token                                   status=401
+PASS  assinatura adulterada (1 caractere)                                      status=401
+PASS  assinatura não-ASCII 'abc.é' (antes do fix 3535e19: 500)               status=401
+PASS  assinado com OUTRO secret                                                status=401
+PASS  expira: exp = agora-5 (assinatura correta)                               status=401
+PASS  limite: exp == agora -> rejeitado (exp <= agora)                         status=401
+PASS  formato legado '1:<hmac>' (esquema antigo)                               status=401
+PASS  formato legado '1.<hmac>' (ponto no lugar de dois-pontos)                status=401
+PASS  login senha errada                                                       status=401
+PASS  manager em POST /users                                                   status=403
+PASS  manager em PUT /users/<id>                                               status=403
+PASS  manager em DELETE /users/<id>                                            status=403
+PASS  manager em PUT /categories/<id>                                          status=403
+PASS  manager em DELETE /categories/<id>                                       status=403
+PASS  user em POST /users                                                      status=403
+PASS  login admin seed -> 200                                                  status=200
+PASS  claims do token: sub=1, role=admin, exp-iat=3600                         status=1|admin|3600
+PASS  GET /health público -> 200                                              status=200
+PASS  GET /users público -> 200                                               status=200
+PASS  GET /tasks público -> 200                                               status=200
+PASS  GET /categories público -> 200                                          status=200
+PASS  GET /reports/summary público -> 200                                     status=200
+PASS  rebaixar o último admin -> 409                                          status=409
+PASS  desativar o último admin -> 409                                         status=409
+PASS  deletar o último admin -> 409                                           status=409
+PASS  admin em POST /users -> 201                                              status=201
+PASS  admin promove usuário a admin -> 200                                    status=200
+PASS  token antigo (role=user) após promoção -> papel lido do banco, 200    status=200
+PASS  admin rebaixa o promovido -> 200                                         status=200
+PASS  token antigo após rebaixamento -> 403 (papel do banco, não do token)   status=403
+PASS  admin desativa usuário -> 200                                           status=200
+PASS  token de usuário DESATIVADO -> 403 (recarregado do banco)               status=403
+PASS  login de usuário desativado -> 403                                      status=403
+PASS  POST /categories (público) -> 201                                       status=201
+PASS  admin em PUT /categories/<id> -> 200                                     status=200
+PASS  admin em DELETE /categories/<id> -> 200                                  status=200
+PASS  admin deleta usuário não-admin -> 200                                  status=200
+PASS  admin deleta usuário desativado -> 200                                  status=200
+PASS  deletar o último admin (pós-limpeza) -> 409 de novo                    status=409
+PASS  GET /users segue público pós-mutações -> 200                         status=200
+PASS  rota guardada sem header pós-mutações -> 401                          status=401
+--- Boot 2: TOKEN_TTL_SECONDS=3 (expiração real; margem evita corrida do harness) ---
+PASS  login com TTL=3 -> 200                                                   status=200
+PASS  claim exp-iat == 3 (TTL do env respeitado)                               status=3
+PASS  token ainda válido passa a guarda (corpo vazio -> 400 validação)      status=400
+PASS  token com TTL=3 após 4.5s -> 401 (expiração real)                     status=401
+
+=== RESULTADO task-manager-api: 47 passaram, 0 falharam ===

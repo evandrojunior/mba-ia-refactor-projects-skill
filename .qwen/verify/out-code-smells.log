@@ -1,0 +1,33 @@
+=== code-smells-project: verificação PR #7 + fix não-ASCII (token HMAC) ===
+--- Boot 1: banco novo (seed: Admin=admin@loja.com, João=cliente) ---
+PASS  sem header Authorization                                                 status=401
+PASS  esquema Basic (não Bearer)                                              status=401
+PASS  token estático antigo dev_admin_token                                   status=401
+PASS  assinatura adulterada (1 caractere)                                      status=401
+PASS  assinatura não-ASCII 'abc.é' (antes do fix 3535e19: 500)               status=401
+PASS  assinado com OUTRO secret                                                status=401
+PASS  expira: exp = agora-5 (assinatura correta)                               status=401
+PASS  limite: exp == agora -> rejeitado (exp <= agora)                         status=401
+PASS  login senha errada -> 401                                                status=401
+PASS  tipo=cliente em GET /usuarios (admin-only)                               status=403
+PASS  tipo=cliente em POST /admin/reset-db (admin-only)                        status=403
+PASS  cliente vendo OUTRO usuário em GET /usuarios/<id>                       status=403
+PASS  login admin seed -> 200                                                  status=200
+PASS  claims do token: sub=1, tipo=admin, exp-iat=3600                         status=1|admin|3600
+PASS  admin em GET /usuarios -> 200                                            status=200
+PASS  cliente vendo a si próprio em GET /usuarios/<id> -> 200                 status=200
+PASS  limite: exp==agora+5 -> assinatura aceita (403 de papel, não 401)       status=403
+PASS  admin em POST /admin/reset-db -> 200                                     status=200
+PASS  login após reset-db -> 401 (reset apaga usuários; seed só no boot)    status=401
+PASS  token admin antigo após reset -> 200 lista vazia (claims do token; papel NÃO é recarregado do banco) status=200
+PASS  GET /usuarios sem header após reset -> 401                              status=401
+PASS  GET / público -> 200                                                    status=200
+PASS  GET /produtos público -> 200                                            status=200
+PASS  GET /health público -> 200                                              status=200
+PASS  rota guardada sem header pós-mutações -> 401                          status=401
+--- Boot 2: TOKEN_TTL_SECONDS=1 (expiração real em 1s) ---
+PASS  login com TTL=1 -> 200                                                   status=200
+PASS  claim exp-iat == 1 (TTL do env respeitado)                               status=1
+PASS  token com TTL=1 após 2.5s -> 401 (expiração real)                     status=401
+
+=== RESULTADO code-smells-project: 28 passaram, 0 falharam ===
