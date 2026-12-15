@@ -107,12 +107,13 @@ async function initSchema(db) {
 // Seed data. The user password is hashed with the injected KDF instead of the
 // legacy plaintext '123' (AP-HIGH-01). Course ids remain 1 and 2 so existing
 // clients using c_id 1/2 keep working. The seeded user holds the `admin` role
-// so it can log in and obtain signed tokens for the guarded routes.
+// so it can log in and obtain signed tokens for the guarded routes; the
+// bootstrap credentials are env-overridable (config.admin*).
 async function seed(db, { hashPassword }) {
     await db.run('INSERT INTO users (name, email, pass, role) VALUES (?, ?, ?, ?)', [
-        'Leonan',
-        'leonan@fullcycle.com.br',
-        hashPassword('123'),
+        config.adminName,
+        config.adminEmail,
+        hashPassword(config.adminPassword),
         'admin',
     ]);
     await db.run('INSERT INTO courses (title, price, active) VALUES (?, ?, ?)', [

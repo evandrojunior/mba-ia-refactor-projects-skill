@@ -21,6 +21,12 @@ const config = {
     secretKey: process.env.SECRET_KEY || crypto.randomBytes(32).toString('hex'),
     // Lifetime (seconds) of issued auth tokens.
     tokenTtlSeconds: Number(process.env.TOKEN_TTL_SECONDS) || 3600,
+    // Bootstrap admin account seeded on first boot. The demo defaults keep
+    // the guarded routes usable in this course exercise; override via env in
+    // any real environment.
+    adminName: process.env.ADMIN_NAME || 'Leonan',
+    adminEmail: process.env.ADMIN_EMAIL || 'leonan@fullcycle.com.br',
+    adminPassword: process.env.ADMIN_PASSWORD || '123',
     debug: asBool(process.env.DEBUG, false),
 };
 
