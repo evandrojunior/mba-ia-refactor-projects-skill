@@ -59,7 +59,7 @@ async function createApp() {
     // 4) Controllers (use-case orchestration).
     const checkoutController = new CheckoutController(checkoutService, responseView);
     const reportController = new ReportController(reportService, responseView);
-    const userController = new UserController(userRepo, responseView);
+    const userController = new UserController(userRepo, authService, responseView);
 
     // 5) Express app + middleware.
     const app = express();

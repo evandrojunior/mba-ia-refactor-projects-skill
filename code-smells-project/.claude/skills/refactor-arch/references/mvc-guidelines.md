@@ -55,7 +55,7 @@ Database / Config / Middlewares
 
 6. **`middlewares/` (Cross-Cutting HTTP Concerns)**
    - Centralized error handler mapping custom application errors (`400`, `401`, `403`, `404`, `409`, `500`) to consistent JSON responses without leaking stack traces or secrets.
-   - Auth/admin protection middleware for protected or administrative endpoints.
+   - Auth/admin protection middleware for protected or administrative endpoints — must verify cryptographically signed tokens (HMAC/JWT signed with `SECRET_KEY` from env, carrying identity + expiry, compared in constant time), never compare the request token against a static shared token.
 
 7. **Composition Root (`app.py` or `src/app.js` / `src/server.js`)**
    - Creates the app (`create_app()` factory pattern recommended for testability), loads `config`, initializes DB/repositories, wires dependencies (Dependency Injection), registers middlewares/error handlers, and registers views/routes.

@@ -10,6 +10,13 @@ class UserRepository {
         return this.db.get('SELECT id, name, email FROM users WHERE email = ?', [email]);
     }
 
+    // Auth-only lookup: includes the password hash and role so the login flow
+    // can verify credentials. Never serialize the returned object into API
+    // responses (the `pass` column must stay out of every payload).
+    async findByEmailForAuth(email) {
+        return this.db.get('SELECT id, name, email, pass, role FROM users WHERE email = ?', [email]);
+    }
+
     async findById(id) {
         return this.db.get('SELECT id, name, email FROM users WHERE id = ?', [id]);
     }

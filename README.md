@@ -177,6 +177,7 @@ A skill é agnóstica de tecnologia por meio de três mecanismos:
 - **Shadowing de módulo.** O pacote `database/` (com `__init__.py` vazio) sombreamento o módulo `database.py`, causando `ImportError`. A refatoração resolveu isso reexportando a API pública em `database/__init__.py` a partir de `database/db.py` e removendo o módulo flat legado.
 - **Precedência das recomendações CRITICAL/HIGH sobre preservação de contratos.** Na primeira execução da Fase 3 no `code-smells-project`, a regra de preservar contratos externos levou o agente a proteger apenas `POST /admin/reset-db` e manter `GET /usuarios` e `GET /usuarios/<id>` abertos, contrariando a `Recommendation` do achado `HIGH` no relatório (`reports/audit-project-1.md`). A Regra 5 e a Fase 3 do `SKILL.md` (além de `mvc-guidelines.md` e `refactoring-playbook.md`) foram ajustadas para exigir a aplicação **por inteiro** de cada `Recommendation` `CRITICAL`/`HIGH`, deixando explícito que ela **prevalece** sobre a preservação de contratos quando as duas conflitam (ex.: retornar `401`/`403` em rotas protegidas, remover campos sensíveis ou remover backdoors como `POST /admin/query`), e a refatoração/validação foi reexecutada no `code-smells-project`.
 - **Bloqueio de escalação de privilégio em `POST /users` e `PUT /users/<id>` (`task-manager-api`).** Na primeira refatoração do `task-manager-api`, apenas `DELETE /users/<id>` e `PUT/DELETE /categories/<id>` receberam `@requires_admin`, enquanto `POST /users` e `PUT /users/<id>` permaneceram abertos e aceitando `role` no corpo — permitindo que um anônimo criasse ou promovesse um `admin`, obtivesse um token válido via `/login` e voltasse a excluir usuários. A Fase 3 do `SKILL.md`, o `mvc-guidelines.md` e o `refactoring-playbook.md` (novo **Pattern 11** + checklist **Anti-Escalation** na validação) foram reforçados para exigir proteção integral de todo o ciclo de gestão de usuários e `role`. Na reexecução em `task-manager-api`, `POST /users` e `PUT /users/<id>` passaram a exigir `@requires_admin`, `requires_admin` passou a validar `user.is_admin()` (`role == "admin"`) preenchendo `g.current_user`, e `UserController` passou a exigir `actor.is_admin()` como defesa em profundidade.
+- **Token estático como "fake auth" em Node (`ecommerce-api-legacy`).** O achado `AP-CRIT-03` recomendava guard com token assinado (HMAC/JWT) a partir de `SECRET_KEY`, mas a primeira Fase 3 comparava um Bearer fixo (default `dev_admin_token`) e o `config.secretKey` nunca era usado. A causa raiz estava na própria skill: a seção Node do Pattern 11 aceitava o token estático como alternativa e a Fase 3 não exigia explicitamente token assinado. `SKILL.md` (Core Rule 5 + Fase 3), `refactoring-playbook.md` (Pattern 11 com before/after de Node + Signed-Token Check), `anti-patterns-catalog.md` (sinais e remediação do AP-CRIT-03) e `mvc-guidelines.md` foram reforçados para exigir assinatura/verificação de token em qualquer stack — comparação com segredo estático compartilhado continua sendo fake auth, mesmo quando env-driven. Na reexecução, `ecommerce-api-legacy` ganhou `POST /api/login` emitindo token HMAC-SHA256 (`sub`/`role`/`iat`/`exp`), `authGuard` com verificação real via `timingSafeEqual` + expiração + papel admin, e a coluna `role` em `users` (seed admin); a validação em runtime confirmou `401` para o estático `dev_admin_token`, assinatura tampered e token expirado, `403` para não-admin e `200` para admin válido.
 
 ## Resultados
 
@@ -292,16 +293,16 @@ src/utils.js        #  25 linhas — config hardcoded + badCrypto (hash inseguro
 src/app.js          #  14 linhas — entry point com banco e seed inline
 ```
 
-**Depois (MVC completo, ~740 LOC em 23 arquivos):**
+**Depois (MVC completo, ~833 LOC em 23 arquivos):**
 ```text
 src/app.js                       #  94 linhas — composition root (createApp)
-src/config/index.js              #  34 linhas — env vars + constantes de negócio
-src/database/db.js               # 125 linhas — conexão injetada, schema + seed (hash seguro)
+src/config/index.js              #  40 linhas — env vars + constantes de negócio
+src/database/db.js               # 137 linhas — conexão injetada, schema + migração da coluna role + seed (hash seguro + papel admin)
 src/middlewares/appError.js      #  11 linhas — classe de erro de aplicação
 src/middlewares/errorHandler.js  #  19 linhas — error handler + notFound centralizados
-src/middlewares/authGuard.js     #  16 linhas — guard de token Bearer (admin/destrutivo)
+src/middlewares/authGuard.js     #  22 linhas — guard de token assinado HMAC + papel admin (admin/destrutivo)
 src/models/                      #  5 arquivos — repositórios por entidade (user, course, enrollment, payment, auditLog)
-src/services/                    #  5 arquivos — auth (scrypt), payment, checkout (transação), report, logger
+src/services/                    #  5 arquivos — auth (scrypt + token HMAC), payment, checkout (transação), report, logger
 src/controllers/                 #  3 arquivos — orquestração fina (checkout, report, user)
 src/views/                       #  4 arquivos — rotas finas (HTTP → controller) + envelope JSON
 ```
@@ -336,15 +337,27 @@ src/views/                       #  4 arquivos — rotas finas (HTTP → control
 ### Logs de Validação — ecommerce-api-legacy
 
 ```text
-# Boot + endpoints após refatoração (npm start / node src/app.js)
-[INFO] ecommerce-api-legacy rodando na porta 3998
-[INFO] Processando checkout { card: '****1111' }        # nº de cartão mascarado nos logs
+# Boot + endpoints com token assinado após reexecução da Fase 3 (SECRET_KEY de env; node src/app.js)
+[INFO] ecommerce-api-legacy rodando na porta 4123
 
-POST /api/checkout   { cardNumber: '4111...', courseId: 1 }  → 200 {"msg":"Sucesso","enrollment_id":2}
-POST /api/checkout   { cardNumber: '5111...', courseId: 1 }  → 400 {"error":"Pagamento recusado"}
-GET  /api/admin/financial-report (sem token)            → 401 {"error":"Não autorizado"}
-GET  /api/admin/financial-report (com Bearer token)     → 200 [ { "course":"Clean Architecture", "revenue":997, ... } ]
-DELETE /api/users/:id (sem token)                       → 401 {"error":"Não autorizado"}
+# POST /api/login emite token HMAC-SHA256 (sub/role/iat/exp; sem token estático)
+POST /api/login (admin leonan@fullcycle.com.br)   → 200 {"msg":"Login realizado com sucesso","token":"eyJzdWIiOjEsInJvbGUiOiJh...","user":{"id":1,"name":"Leonan","email":"leonan@fullcycle.com.br","role":"admin"}}
+POST /api/login (senha errada)                    → 401 {"error":"Email ou senha inválidos"}
+POST /api/login (sem credenciais)                 → 400 {"error":"Bad Request"}
+
+# Endpoints admin/destrutivos protegidos por token assinado (AP-CRIT-03)
+GET  /api/admin/financial-report (sem token)                      → 401 {"error":"Não autorizado"}
+GET  /api/admin/financial-report (Bearer estático dev_admin_token)→ 401 {"error":"Não autorizado"}
+GET  /api/admin/financial-report (assinatura tampered)            → 401 {"error":"Não autorizado"}
+GET  /api/admin/financial-report (token admin válido)             → 200 [ { "course":"Clean Architecture", "revenue":997, ... } ]
+DELETE /api/users/1 (sem token)                                   → 401 {"error":"Não autorizado"}
+DELETE /api/users/1 (token não-admin, usuário do checkout)        → 403 {"error":"Acesso restrito a administradores"}
+DELETE /api/users/1 (token admin válido)                          → 200 {"msg":"Usuário deletado. Matrículas e pagamentos foram removidos em cascata.","deleted_user_id":1}
+# Token expirado (TOKEN_TTL_SECONDS=1)                            → 401 {"error":"Não autorizado"}
+
+# Checkout sem regressão
+POST /api/checkout (cartão VISA 4111...) → 200 {"msg":"Sucesso","enrollment_id":2}
+POST /api/checkout (cartão não-VISA 5111...) → 400 {"error":"Pagamento recusado"}
 ```
 
 ### Comparação Antes/Depois — task-manager-api
@@ -473,7 +486,7 @@ PUT    /categories/1 (token admin)          → 200
 ### Observações sobre Comportamento em Stacks Diferentes
 
 - **Monólito completo (code-smells-project):** a skill identificou 23 findings, incluindo a detecção de que a camada MVC nova já existia mas não estava conectada — um perfil "half-migration broken" que exige reconciliação em vez de recriação.
-- **God Class em outra stack (ecommerce-api-legacy, Node.js/Express):** a skill detectou o mesmo perfil de "God Class" do projeto 1, mas em JavaScript. A Fase 3 se adaptou à stack: transformou o *callback hell* (`sqlite3` error-first, 4 níveis aninhados) em `async/await` centralizado em repositórios; substituiu o `badCrypto` por uma KDF salteada (`node:crypto scryptSync` + `timingSafeEqual`); moveu todas as credenciais para env vars com defaults de desenvolvimento documentados; e adicionou transação atômica + `foreign keys` + guard de token Bearer nos endpoints admin/destrutivos — sem quebrar o contrato HTTP original. Isso prova que a skill é agnóstica de tecnologia (14 findings, aplicação validada rodando).
+- **God Class em outra stack (ecommerce-api-legacy, Node.js/Express):** a skill detectou o mesmo perfil de "God Class" do projeto 1, mas em JavaScript. A Fase 3 se adaptou à stack: transformou o *callback hell* (`sqlite3` error-first, 4 níveis aninhados) em `async/await` centralizado em repositórios; substituiu o `badCrypto` por uma KDF salteada (`node:crypto scryptSync` + `timingSafeEqual`); moveu todas as credenciais para env vars com defaults de desenvolvimento documentados; e adicionou transação atômica + `foreign keys` + guard de token **assinado** HMAC-SHA256 com papel admin nos endpoints admin/destrutivos (emitidos via `POST /api/login`, sem token estático) — sem quebrar o contrato HTTP original. Isso prova que a skill é agnóstica de tecnologia (14 findings, aplicação validada rodando).
 - **Projeto parcialmente organizado (task-manager-api, Python/Flask):** a skill detectou 15 findings mesmo em um projeto que já possuía separação `models/routes/services/utils`. O ponto crítico: os "routes" funcionavam como **God Controllers** (299+211+223 = 733 linhas com ORM, validação, hashing e regra de negócio embutidos), e `services/` e `utils/` existiam mas estavam parcialmente desconectados (`helpers.py` com 116 linhas majoritariamente mortas, `notification_service.py` com credenciais hardcoded). A Fase 3 se adaptou ao perfil "parcialmente camadas, porém quebrado": em vez de recriar a estrutura do zero, **extraiu** a lógica dos blueprints gordos para `controllers/` (reduzindo as rotas de 733→170 linhas), **conectou** `config/settings.py` (env vars + `.env.example`), **substituiu** MD5 por `pbkdf2:sha256` (werkzeug), **eliminou** a exposição do hash no `to_dict()`, **adicionou** `middlewares/auth_middleware.py` com guarda `@requires_admin` (`user.is_admin()`) aplicada por inteiro em `POST /users`, `PUT /users/<id>`, `DELETE /users/<id>`, `PUT /categories/<id>` e `DELETE /categories/<id>` (plus defesa em profundidade no `UserController` contra atribuição de `role` por não-admins), **habilitou** `PRAGMA foreign_keys=ON` com `ondelete` policies nos FKs, **substituiu** `datetime.utcnow()` por `utils/time.py` e `Model.query.get()` por `db.session.get()`, **resolveu** os N+1 com `joinedload`/`subqueryload`, **centralizou** o tratamento de erros, **removeu** `marshmallow`/`requests` não usados e **modernizou** o `seed.py` com a API de delete do SQLAlchemy 2.0. A aplicação sobe sem erros e todos os endpoints respondem corretamente com autenticação funcional e sem brecha de escalação de privilégio.
 
 ## Como Executar
@@ -541,14 +554,20 @@ curl -X POST http://localhost:3000/api/checkout -H "Content-Type: application/js
 curl -X POST http://localhost:3000/api/checkout -H "Content-Type: application/json" -d '{"usr":"João","eml":"joao@teste.com","pwd":"senha123","c_id":1,"card":"5111222233334444"}'
 # -> 400 { "error": "Pagamento recusado" }
 
-# Relatório financeiro exige Bearer token (padrão de dev: dev_admin_token)
+# Login emite token assinado (HMAC-SHA256 a partir de SECRET_KEY; sem token estático)
+TOKEN=$(curl -s -X POST http://localhost:3000/api/login -H "Content-Type: application/json" \
+  -d '{"email":"leonan@fullcycle.com.br","password":"123"}' | node -pe "JSON.parse(require('fs').readFileSync(0,'utf8')).token")
+
+# Relatório financeiro exige token assinado; o estático dev_admin_token legado é rejeitado
 curl http://localhost:3000/api/admin/financial-report
 # -> 401 { "error": "Não autorizado" }
 curl http://localhost:3000/api/admin/financial-report -H "Authorization: Bearer dev_admin_token"
+# -> 401 { "error": "Não autorizado" }
+curl http://localhost:3000/api/admin/financial-report -H "Authorization: Bearer $TOKEN"
 # -> 200 [ { "course": "Clean Architecture", "revenue": 997, "students": [ ... ] } ]
 
-# Deletar usuário exige Bearer token; a remoção cascata em matrículas/pagamentos
-curl -X DELETE http://localhost:3000/api/users/1 -H "Authorization: Bearer dev_admin_token"
+# Deletar usuário exige token assinado com papel admin; a remoção cascata em matrículas/pagamentos
+curl -X DELETE http://localhost:3000/api/users/1 -H "Authorization: Bearer $TOKEN"
 # -> 200 { "msg": "Usuário deletado. Matrículas e pagamentos foram removidos em cascata.", "deleted_user_id": 1 }
 ```
 

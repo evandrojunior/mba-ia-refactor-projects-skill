@@ -67,8 +67,17 @@ class Database {
 async function initSchema(db) {
     await db.initPragmas();
     await db.run(
-        'CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, pass TEXT NOT NULL)'
+        'CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, pass TEXT NOT NULL, role TEXT NOT NULL DEFAULT \'user\')'
     );
+    // Migration: CREATE TABLE IF NOT EXISTS is a no-op on an existing
+    // database, so a pre-existing users table from the old schema would lack
+    // `role` and break both the seed INSERT and the login query. Backfill the
+    // column with 'user' as the default — existing accounts are never
+    // auto-promoted to admin.
+    const userColumns = await db.all('PRAGMA table_info(users)');
+    if (!userColumns.some((col) => col.name === 'role')) {
+        await db.run("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'");
+    }
     await db.run(
         'CREATE TABLE IF NOT EXISTS courses (id INTEGER PRIMARY KEY, title TEXT NOT NULL, price REAL NOT NULL, active INTEGER NOT NULL DEFAULT 1)'
     );
@@ -97,12 +106,15 @@ async function initSchema(db) {
 
 // Seed data. The user password is hashed with the injected KDF instead of the
 // legacy plaintext '123' (AP-HIGH-01). Course ids remain 1 and 2 so existing
-// clients using c_id 1/2 keep working.
+// clients using c_id 1/2 keep working. The seeded user holds the `admin` role
+// so it can log in and obtain signed tokens for the guarded routes; the
+// bootstrap credentials are env-overridable (config.admin*).
 async function seed(db, { hashPassword }) {
-    await db.run('INSERT INTO users (name, email, pass) VALUES (?, ?, ?)', [
-        'Leonan',
-        'leonan@fullcycle.com.br',
-        hashPassword('123'),
+    await db.run('INSERT INTO users (name, email, pass, role) VALUES (?, ?, ?, ?)', [
+        config.adminName,
+        config.adminEmail,
+        hashPassword(config.adminPassword),
+        'admin',
     ]);
     await db.run('INSERT INTO courses (title, price, active) VALUES (?, ?, ?)', [
         'Clean Architecture',

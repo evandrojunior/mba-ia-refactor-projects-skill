@@ -17,10 +17,16 @@ const config = {
     dbPass: process.env.DB_PASS || 'dev_insecure_default',
     paymentGatewayKey: process.env.PAYMENT_GATEWAY_KEY || 'dev_gateway_key_placeholder',
     smtpUser: process.env.SMTP_USER || 'no-reply@localhost.local',
-    // Bearer token guarding administrative/destructive endpoints.
-    authToken: process.env.AUTH_TOKEN || 'dev_admin_token',
     // Secret for the auth layer / token signing. Random per boot by default.
     secretKey: process.env.SECRET_KEY || crypto.randomBytes(32).toString('hex'),
+    // Lifetime (seconds) of issued auth tokens.
+    tokenTtlSeconds: Number(process.env.TOKEN_TTL_SECONDS) || 3600,
+    // Bootstrap admin account seeded on first boot. The demo defaults keep
+    // the guarded routes usable in this course exercise; override via env in
+    // any real environment.
+    adminName: process.env.ADMIN_NAME || 'Leonan',
+    adminEmail: process.env.ADMIN_EMAIL || 'leonan@fullcycle.com.br',
+    adminPassword: process.env.ADMIN_PASSWORD || '123',
     debug: asBool(process.env.DEBUG, false),
 };
 
