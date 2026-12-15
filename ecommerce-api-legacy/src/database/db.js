@@ -69,6 +69,15 @@ async function initSchema(db) {
     await db.run(
         'CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, pass TEXT NOT NULL, role TEXT NOT NULL DEFAULT \'user\')'
     );
+    // Migration: CREATE TABLE IF NOT EXISTS is a no-op on an existing
+    // database, so a pre-existing users table from the old schema would lack
+    // `role` and break both the seed INSERT and the login query. Backfill the
+    // column with 'user' as the default — existing accounts are never
+    // auto-promoted to admin.
+    const userColumns = await db.all('PRAGMA table_info(users)');
+    if (!userColumns.some((col) => col.name === 'role')) {
+        await db.run("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'");
+    }
     await db.run(
         'CREATE TABLE IF NOT EXISTS courses (id INTEGER PRIMARY KEY, title TEXT NOT NULL, price REAL NOT NULL, active INTEGER NOT NULL DEFAULT 1)'
     );

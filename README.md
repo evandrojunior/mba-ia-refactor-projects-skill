@@ -293,11 +293,11 @@ src/utils.js        #  25 linhas — config hardcoded + badCrypto (hash inseguro
 src/app.js          #  14 linhas — entry point com banco e seed inline
 ```
 
-**Depois (MVC completo, ~817 LOC em 23 arquivos):**
+**Depois (MVC completo, ~826 LOC em 23 arquivos):**
 ```text
 src/app.js                       #  94 linhas — composition root (createApp)
 src/config/index.js              #  34 linhas — env vars + constantes de negócio
-src/database/db.js               # 127 linhas — conexão injetada, schema + seed (hash seguro + papel admin)
+src/database/db.js               # 136 linhas — conexão injetada, schema + migração da coluna role + seed (hash seguro + papel admin)
 src/middlewares/appError.js      #  11 linhas — classe de erro de aplicação
 src/middlewares/errorHandler.js  #  19 linhas — error handler + notFound centralizados
 src/middlewares/authGuard.js     #  22 linhas — guard de token assinado HMAC + papel admin (admin/destrutivo)
