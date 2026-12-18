@@ -1,13 +1,17 @@
 @baseUrl = http://localhost:3000
+# Valores lidos do ambiente em que o editor foi aberto (extensão REST Client).
+@adminEmail = {{$processEnv ADMIN_EMAIL}}
+@adminPassword = {{$processEnv ADMIN_PASSWORD}}
+@studentPassword = {{$processEnv STUDENT_PASSWORD}}
 
-### Checkout - sucesso
+### Checkout - sucesso (cria a conta; repetir o mesmo curso responde 409)
 POST {{baseUrl}}/api/checkout
 Content-Type: application/json
 
 {
   "usr": "Guilherme",
   "eml": "gui@fullcycle.com.br",
-  "pwd": "senhaforte",
+  "pwd": "{{studentPassword}}",
   "c_id": 2,
   "card": "4111222233334444"
 }
@@ -19,13 +23,25 @@ Content-Type: application/json
 {
   "usr": "João",
   "eml": "joao@teste.com",
-  "pwd": "123",
+  "pwd": "{{studentPassword}}",
   "c_id": 1,
   "card": "5111222233334444"
 }
 
-### Relatório financeiro administrativo
-GET {{baseUrl}}/api/admin/financial-report
+### Login do admin
+# @name login
+POST {{baseUrl}}/api/login
+Content-Type: application/json
 
-### Deletar usuário
+{
+  "eml": "{{adminEmail}}",
+  "pwd": "{{adminPassword}}"
+}
+
+### Relatório financeiro (admin)
+GET {{baseUrl}}/api/admin/financial-report
+Authorization: Bearer {{login.response.body.token}}
+
+### Deletar usuário (admin; usuário com matrículas responde 409)
 DELETE {{baseUrl}}/api/users/1
+Authorization: Bearer {{login.response.body.token}}
