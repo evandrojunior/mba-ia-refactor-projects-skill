@@ -1,67 +1,37 @@
-"""Camada de configuração (Config Layer).
-
-Única fonte de verdade para segredos, parâmetros de runtime e constantes de
-negócio. Nada de segredo é hardcoded no restante do projeto: tudo vem de
-variáveis de ambiente (com defaults seguros para desenvolvimento).
-"""
-from __future__ import annotations
-
+"""Único ponto de leitura do ambiente."""
+import logging
 import os
 import secrets
+from dataclasses import dataclass
+from typing import Optional
+
+logger = logging.getLogger(__name__)
 
 
-def _load_cors_origins(raw: str) -> list:
-    """Converte a variável CORS_ORIGINS (vírgula-separada) em lista.
-
-    Padrão restrito a origens locais de desenvolvimento (sem wildcard `*`).
-    """
-    origins = [item.strip() for item in raw.split(",") if item.strip()]
-    return origins or ["http://localhost:3000", "http://127.0.0.1:5000"]
-
-
+@dataclass(frozen=True)
 class Settings:
-    # --- Segredos / runtime (nunca hardcoded fora daqui) ---
-    SECRET_KEY = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
-    DEBUG = os.environ.get("FLASK_DEBUG", "false").lower() == "true"
-    HOST = os.environ.get("HOST", "127.0.0.1")
-    PORT = int(os.environ.get("PORT", "5000"))
-    DB_PATH = os.environ.get("DB_PATH", "loja.db")
-    ENVIRONMENT = os.environ.get(
-        "APP_ENVIRONMENT",
-        "desenvolvimento" if DEBUG else "producao",
+    secret_key: str
+    admin_password: Optional[str]
+    seed_user_password: Optional[str]
+    debug: bool
+    host: str
+    port: int
+    token_ttl: int
+    db_path: str = "loja.db"
+
+
+def carregar_settings():
+    secret_key = os.getenv("SECRET_KEY")
+    if not secret_key:
+        secret_key = secrets.token_urlsafe(32)
+        logger.warning("SECRET_KEY não definida: chave aleatória gerada; tokens expiram ao reiniciar")
+
+    return Settings(
+        secret_key=secret_key,
+        admin_password=os.getenv("ADMIN_PASSWORD") or None,
+        seed_user_password=os.getenv("SEED_USER_PASSWORD") or None,
+        debug=(os.getenv("DEBUG") or "").lower() in ("1", "true"),
+        host=os.getenv("HOST") or "0.0.0.0",
+        port=int(os.getenv("PORT") or 5000),
+        token_ttl=int(os.getenv("TOKEN_TTL") or 3600),
     )
-    CORS_ORIGINS = _load_cors_origins(
-        os.environ.get("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:5000")
-    )
-    APP_VERSION = os.environ.get("APP_VERSION", "1.0.0")
-    TOKEN_TTL_SECONDS = int(os.environ.get("TOKEN_TTL_SECONDS", "3600"))
-
-    # --- Constantes de negócio (substituem "números mágicos") ---
-    NOME_MIN_LEN = 2
-    NOME_MAX_LEN = 200
-    VALID_CATEGORIES = [
-        "informatica",
-        "moveis",
-        "vestuario",
-        "geral",
-        "eletronicos",
-        "livros",
-    ]
-    VALID_ORDER_STATUSES = [
-        "pendente",
-        "aprovado",
-        "enviado",
-        "entregue",
-        "cancelado",
-    ]
-    # Cada item é (faturamento_minimo, fracao_de_desconto). Avaliado do maior
-    # para o menor; o primeiro que "cabe" define o desconto aplicável.
-    DISCOUNT_TIERS = [
-        (10000, 0.10),
-        (5000, 0.05),
-        (1000, 0.02),
-    ]
-    USUARIO_TIPOS = ["cliente", "admin"]
-
-
-settings = Settings()

@@ -1,8 +1,9 @@
-"""Controller de relatórios (agregação)."""
-from __future__ import annotations
-
-from models import relatorio_model
+from flask import jsonify
 
 
-def vendas() -> dict:
-    return relatorio_model.build()
+class RelatorioController:
+    def __init__(self, service):
+        self._service = service
+
+    def vendas(self):
+        return jsonify({"dados": self._service.vendas(), "sucesso": True}), 200

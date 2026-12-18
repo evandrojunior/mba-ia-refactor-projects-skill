@@ -1,30 +1,44 @@
-"""Controller de usuários e autenticação."""
-from __future__ import annotations
+import logging
 
-from middlewares.errors import ForbiddenError, UnauthorizedError
-from models import usuario_model
-from services import validation_service
+from flask import jsonify
 
+from controllers import validadores
+from erros import NaoAutenticado, NaoEncontrado
 
-def listar() -> list[dict]:
-    return usuario_model.list_all()
+logger = logging.getLogger(__name__)
 
 
-def detalhe(user_id: int, actor: dict | None = None) -> dict:
-    if actor is None:
-        raise UnauthorizedError("Autenticação necessária")
-    if actor.get("tipo") != "admin" and actor.get("sub") != user_id:
-        raise ForbiddenError("Acesso restrito ao próprio usuário ou a administradores")
-    return usuario_model.get_by_id(user_id)
+class UsuarioController:
+    def __init__(self, service, usuarios, tokens):
+        self._service = service
+        self._usuarios = usuarios
+        self._tokens = tokens
 
+    def listar(self):
+        return jsonify({"dados": self._usuarios.listar(), "sucesso": True}), 200
 
-def criar(payload, actor: dict | None = None) -> dict:
-    data = validation_service.validate_usuario(payload)
-    if data["tipo"] == "admin" and (actor is None or actor.get("tipo") != "admin"):
-        raise ForbiddenError("Apenas administradores podem criar usuários administradores")
-    return usuario_model.create(data)
+    def obter(self, usuario_id):
+        usuario = self._usuarios.buscar_por_id(usuario_id)
+        if not usuario:
+            raise NaoEncontrado("Usuário não encontrado")
+        return jsonify({"dados": usuario, "sucesso": True}), 200
 
+    def criar(self):
+        usuario_id = self._service.cadastrar(*validadores.cadastro(validadores.corpo_objeto()))
+        logger.info("Usuário %s criado", usuario_id)
+        return jsonify({"dados": {"id": usuario_id}, "sucesso": True}), 201
 
-def login(payload) -> dict:
-    data = validation_service.validate_login(payload)
-    return usuario_model.authenticate(data["email"], data["senha"])
+    def login(self):
+        email, senha = validadores.credenciais(validadores.corpo_objeto(aceitar_vazio=True))
+        try:
+            usuario = self._service.autenticar(email, senha)
+        except NaoAutenticado:
+            logger.info("Login falhou")
+            raise
+        logger.info("Login bem-sucedido do usuário %s", usuario["id"])
+        return jsonify({
+            "dados": usuario,
+            "token": self._tokens.emitir(usuario["id"]),
+            "sucesso": True,
+            "mensagem": "Login OK",
+        }), 200

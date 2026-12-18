@@ -1,64 +1,35 @@
-"""Application composition root.
+"""Composição: cria a aplicação, liga o banco e registra rotas e tratamento de erros."""
+import logging
 
-Wires configuration, database, error handling, and HTTP blueprints into a
-single Flask application via the `create_app()` factory (recommended for
-testability). All secrets/config come from `config.settings` (environment
-driven) — nothing is hardcoded here.
-"""
-from flask import Flask, jsonify
+from flask import Flask
 from flask_cors import CORS
 
-from config.settings import settings
-from database import db, init_db
-from middlewares.error_handler import register_error_handlers
-import models  # noqa: F401  (registers all ORM models before create_all)
-from routes.task_routes import task_bp
-from routes.user_routes import user_bp
-from routes.report_routes import report_bp
+import models  # noqa: F401  (registra as tabelas)
+from config.settings import load_settings
+from database import db
+from middlewares.errors import register_error_handlers
+from routes import BLUEPRINTS
 
 
-def create_app() -> Flask:
-    """Build and configure the Flask application."""
+def create_app(overrides=None):
     app = Flask(__name__)
-
-    app.config["SQLALCHEMY_DATABASE_URI"] = f"sqlite:///{settings.DB_PATH}"
-    app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
-    app.config["SECRET_KEY"] = settings.SECRET_KEY
-    app.config["DEBUG"] = settings.DEBUG
+    app.config.from_mapping(load_settings())
+    app.config.update(overrides or {})
 
     CORS(app)
-
-    # Bind the SQLAlchemy instance (and enable SQLite foreign keys).
-    init_db(app)
-
-    # Centralized error handling before any route can raise.
+    db.init_app(app)
     register_error_handlers(app)
+    for blueprint in BLUEPRINTS:
+        app.register_blueprint(blueprint)
 
-    app.register_blueprint(task_bp)
-    app.register_blueprint(user_bp)
-    app.register_blueprint(report_bp)
-
-    @app.route("/")
-    def index():
-        return jsonify({"message": "Task Manager API", "version": "1.0"})
-
-    @app.route("/health")
-    def health():
-        # Public liveness probe. Never leaks secrets or internal config.
-        from utils.time import utc_now
-        return jsonify({"status": "ok", "timestamp": str(utc_now())})
-
-    # Create the schema on boot (models are imported above so they are
-    # registered on the metadata before create_all runs).
     with app.app_context():
         db.create_all()
-
     return app
 
 
-# Module-level app for `flask run` and for scripts that do `from app import app`.
-app = create_app()
-
-
-if __name__ == "__main__":
-    app.run(host=settings.HOST, port=settings.PORT, debug=settings.DEBUG)
+if __name__ == '__main__':
+    logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(name)s: %(message)s')
+    application = create_app()
+    application.run(debug=application.config['DEBUG'],
+                    host=application.config['HOST'],
+                    port=application.config['PORT'])

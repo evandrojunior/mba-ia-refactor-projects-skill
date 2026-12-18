@@ -1,60 +1,18 @@
-"""Thin HTTP blueprints for user and auth endpoints."""
-from flask import Blueprint, g, request, jsonify
-from controllers.user_controller import UserController
-from middlewares.auth_middleware import requires_admin
+from flask import Blueprint
 
-user_bp = Blueprint("users", __name__)
+from controllers import user_controller as controller
+from middlewares.auth import admin_required, optional_auth, self_or_admin
 
-
-@user_bp.route("/users", methods=["GET"])
-def get_users():
-    users = UserController.list_users()
-    return jsonify(users), 200
+user_bp = Blueprint('users', __name__)
 
 
-@user_bp.route("/users/<int:user_id>", methods=["GET"])
-def get_user(user_id):
-    user = UserController.get_user(user_id)
-    return jsonify(user), 200
+def _route(rule, view, method, guard):
+    user_bp.add_url_rule(rule, view.__name__, guard(view), methods=[method])
 
 
-@user_bp.route("/users", methods=["POST"])
-@requires_admin
-def create_user():
-    data = request.get_json(silent=True)
-    if not data or not isinstance(data, dict):
-        return jsonify({"error": "Dados inválidos"}), 400
-    user = UserController.create_user(data, actor=g.current_user)
-    return jsonify(user.to_dict()), 201
-
-
-@user_bp.route("/users/<int:user_id>", methods=["PUT"])
-@requires_admin
-def update_user(user_id):
-    data = request.get_json(silent=True)
-    if not data or not isinstance(data, dict):
-        return jsonify({"error": "Dados inválidos"}), 400
-    user = UserController.update_user(user_id, data, actor=g.current_user)
-    return jsonify(user.to_dict()), 200
-
-
-@user_bp.route("/users/<int:user_id>", methods=["DELETE"])
-@requires_admin
-def delete_user(user_id):
-    UserController.delete_user(user_id)
-    return jsonify({"message": "Usuário deletado com sucesso"}), 200
-
-
-@user_bp.route("/users/<int:user_id>/tasks", methods=["GET"])
-def get_user_tasks(user_id):
-    tasks = UserController.get_user_tasks(user_id)
-    return jsonify(tasks), 200
-
-
-@user_bp.route("/login", methods=["POST"])
-def login():
-    data = request.get_json(silent=True)
-    if not data:
-        return jsonify({"error": "Dados inválidos"}), 400
-    result = UserController.login(data.get("email"), data.get("password"))
-    return jsonify(result), 200
+_route('/users', controller.list_users, 'GET', admin_required)
+_route('/users', controller.create_user, 'POST', optional_auth)
+_route('/users/<int:user_id>', controller.get_user, 'GET', self_or_admin)
+_route('/users/<int:user_id>', controller.update_user, 'PUT', self_or_admin)
+_route('/users/<int:user_id>', controller.delete_user, 'DELETE', admin_required)
+_route('/users/<int:user_id>/tasks', controller.get_user_tasks, 'GET', self_or_admin)

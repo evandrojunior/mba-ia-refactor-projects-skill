@@ -1,65 +1,69 @@
-"""Composition root da API da Loja (Flask).
-
-Responsabilidades (e SOMENTE elas):
-  * criar a aplicação via `create_app()` (fábrica, testável);
-  * carregar a configuração a partir de `config.settings` (segredos via env);
-  * habilitar CORS (configurável, sem wildcard em produção),
-    registro do handler de erro centralizado e do teardown de conexão;
-  * registrar os blueprints (camada View/Routes);
-  * inicializar o schema + seed (idempotente).
-
-Nada de SQL, hashing ou regra de negócio vive aqui.
-"""
-from __future__ import annotations
-
+"""Composição e inicialização da aplicação."""
 import logging
 
 from flask import Flask
 from flask_cors import CORS
 
-from config.settings import settings
-from database import close_db, get_db, init_db  # noqa: F401 (get_db exposto para testes)
-from middlewares import error_handler
-from views.admin_routes import bp as admin_bp
-from views.home_routes import bp as home_bp
-from views.pedido_routes import bp as pedido_bp
-from views.produto_routes import bp as produto_bp
-from views.relatorio_routes import bp as relatorio_bp
-from views.usuario_routes import bp as usuario_bp
+from config.settings import carregar_settings
+from controllers.pedido_controller import PedidoController
+from controllers.produto_controller import ProdutoController
+from controllers.relatorio_controller import RelatorioController
+from controllers.sistema_controller import SistemaController
+from controllers.usuario_controller import UsuarioController
+from database import Database
+from middlewares.auth import Auth, Tokens
+from middlewares.erros import registrar_erros
+from models.pedido_model import PedidoModel
+from models.produto_model import ProdutoModel
+from models.usuario_model import UsuarioModel
+from routes import pedido_routes, produto_routes, sistema_routes, usuario_routes
+from services.admin_service import AdminService
+from services.notificacao_service import NotificacaoService
+from services.pedido_service import PedidoService
+from services.produto_service import ProdutoService
+from services.relatorio_service import RelatorioService
+from services.seed_service import SeedService
+from services.usuario_service import UsuarioService
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-)
+logger = logging.getLogger(__name__)
 
 
-def create_app() -> Flask:
+def create_app(settings):
     app = Flask(__name__)
-    app.config["SECRET_KEY"] = settings.SECRET_KEY
-    app.config["DEBUG"] = settings.DEBUG
+    app.config["DEBUG"] = settings.debug
+    CORS(app)
 
-    # CORS restrita via variável CORS_ORIGINS (default local, sem wildcard "*").
-    CORS(app, origins=settings.CORS_ORIGINS)
+    db = Database(settings.db_path)
+    db.init_app(app)
+    produtos, usuarios, pedidos = ProdutoModel(db), UsuarioModel(db), PedidoModel(db)
 
-    error_handler.register(app)
-    app.teardown_appcontext(close_db)
+    tokens = Tokens(settings.secret_key, settings.token_ttl)
+    auth = Auth(tokens, usuarios)
 
-    for blueprint in (
-        home_bp,
-        produto_bp,
-        usuario_bp,
-        pedido_bp,
-        relatorio_bp,
-        admin_bp,
-    ):
-        app.register_blueprint(blueprint)
+    produto_service = ProdutoService(db, produtos)
+    pedido_service = PedidoService(db, pedidos, produtos, usuarios, NotificacaoService())
+    admin_service = AdminService(db, pedidos, produtos, usuarios)
 
-    init_db()
+    produto_routes.registrar(app, ProdutoController(produto_service, produtos), auth)
+    usuario_routes.registrar(app, UsuarioController(UsuarioService(usuarios), usuarios, tokens), auth)
+    pedido_routes.registrar(app, PedidoController(pedido_service, pedidos), auth)
+    sistema_routes.registrar(
+        app,
+        SistemaController(db, admin_service),
+        RelatorioController(RelatorioService(pedidos)),
+        auth,
+    )
+    registrar_erros(app)
+
+    with app.app_context():
+        SeedService(db, produtos, usuarios, settings).preparar()
     return app
 
 
-app = create_app()
-
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+settings = carregar_settings()
+app = create_app(settings)
 
 if __name__ == "__main__":
-    app.run(host=settings.HOST, port=settings.PORT, debug=settings.DEBUG)
+    logger.info("Servidor iniciado em http://%s:%s", settings.host, settings.port)
+    app.run(host=settings.host, port=settings.port, debug=settings.debug)

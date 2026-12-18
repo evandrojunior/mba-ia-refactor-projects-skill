@@ -1,13 +1,12 @@
-# Artifacts / dependências
+.env
+node_modules/
+
+# Python
 __pycache__/
 *.pyc
 .venv/
 venv/
 
-# Banco de dados SQLite gerado no boot
+# SQLite
 *.db
-*.sqlite
-*.sqlite3
-
-# Segredos / ambiente
-.env
+instance/

@@ -1,14 +1,8 @@
-const { constants } = require('../config');
+const { PAYMENT_STATUS, APPROVED_CARD_PREFIX } = require('../config/constants');
 
-// Mock payment gateway. A card whose number starts with an accepted prefix
-// (VISA = "4") is PAID; anything else is DENIED. Preserves the original
-// behavior while centralizing the rule and using a named constant
-// (AP-LOW-01 / AP-HIGH-02).
-function evaluateCard(cardNumber) {
-    const prefix = String(cardNumber).slice(0, 1);
-    return constants.VALID_CARD_PREFIXES.includes(prefix)
-        ? constants.PAID_STATUS
-        : constants.DENIED_STATUS;
+// Gateway simulado.
+function authorizePayment(cardNumber) {
+    return cardNumber.startsWith(APPROVED_CARD_PREFIX) ? PAYMENT_STATUS.PAID : PAYMENT_STATUS.DENIED;
 }
 
-module.exports = { evaluateCard };
+module.exports = { authorizePayment };

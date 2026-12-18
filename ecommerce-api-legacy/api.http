@@ -1,44 +1,47 @@
 @baseUrl = http://localhost:3000
+# Valores lidos do ambiente em que o editor foi aberto (extensão REST Client).
+@adminEmail = {{$processEnv ADMIN_EMAIL}}
+@adminPassword = {{$processEnv ADMIN_PASSWORD}}
+@studentPassword = {{$processEnv STUDENT_PASSWORD}}
 
-### Login (emite token HMAC-SHA256 assinado e o captura para as rotas admin)
-POST {{baseUrl}}/api/login
-Content-Type: application/json
-
-{
-  "email": "leonan@fullcycle.com.br",
-  "password": "123"
-}
-
-> {% client.global.set("adminToken", response.body.token); %}
-
-### Checkout - sucesso (novo usuário, cartão VISA 4...)
+### Checkout - sucesso (cria a conta; repetir o mesmo curso responde 409)
 POST {{baseUrl}}/api/checkout
 Content-Type: application/json
 
 {
   "usr": "Guilherme",
   "eml": "gui@fullcycle.com.br",
-  "pwd": "senhaforte",
+  "pwd": "{{studentPassword}}",
   "c_id": 2,
   "card": "4111222233334444"
 }
 
-### Checkout - pagamento recusado (cartão não-VISA 5...)
+### Checkout - pagamento recusado
 POST {{baseUrl}}/api/checkout
 Content-Type: application/json
 
 {
   "usr": "João",
   "eml": "joao@teste.com",
-  "pwd": "senha123",
+  "pwd": "{{studentPassword}}",
   "c_id": 1,
   "card": "5111222233334444"
 }
 
-### Relatório financeiro administrativo (requer token assinado via Bearer)
-GET {{baseUrl}}/api/admin/financial-report
-Authorization: Bearer {{adminToken}}
+### Login do admin
+# @name login
+POST {{baseUrl}}/api/login
+Content-Type: application/json
 
-### Deletar usuário (requer token assinado de admin; remove em cascata matrículas e pagamentos)
+{
+  "eml": "{{adminEmail}}",
+  "pwd": "{{adminPassword}}"
+}
+
+### Relatório financeiro (admin)
+GET {{baseUrl}}/api/admin/financial-report
+Authorization: Bearer {{login.response.body.token}}
+
+### Deletar usuário (admin; usuário com matrículas responde 409)
 DELETE {{baseUrl}}/api/users/1
-Authorization: Bearer {{adminToken}}
+Authorization: Bearer {{login.response.body.token}}

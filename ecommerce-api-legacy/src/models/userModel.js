@@ -1,37 +1,27 @@
-// UserRepository (models layer). Parameterized queries only; the `pass` column
-// is never returned so password hashes can't leak through API responses
-// (AP-CRIT-02). Deletes rely on FK ON DELETE CASCADE at the schema level.
-class UserRepository {
-    constructor(db) {
-        this.db = db;
-    }
+// `executor` é a transação em andamento; sem ele, a consulta vai direto ao banco.
+function createUserModel(db) {
+    return {
+        findById: (id, executor = db) =>
+            executor.get('SELECT id, name, email, role FROM users WHERE id = ?', [id]),
 
-    async findByEmail(email) {
-        return this.db.get('SELECT id, name, email FROM users WHERE email = ?', [email]);
-    }
+        findByEmail: (email, executor = db) =>
+            executor.get('SELECT id, pass, role FROM users WHERE email = ?', [email]),
 
-    // Auth-only lookup: includes the password hash and role so the login flow
-    // can verify credentials. Never serialize the returned object into API
-    // responses (the `pass` column must stay out of every payload).
-    async findByEmailForAuth(email) {
-        return this.db.get('SELECT id, name, email, pass, role FROM users WHERE email = ?', [email]);
-    }
+        async create({ name, email, passwordHash, role }, executor = db) {
+            const { lastID } = await executor.run(
+                'INSERT INTO users (name, email, pass, role) VALUES (?, ?, ?, ?)',
+                [name, email, passwordHash, role],
+            );
+            return lastID;
+        },
 
-    async findById(id) {
-        return this.db.get('SELECT id, name, email FROM users WHERE id = ?', [id]);
-    }
+        async countByRole(role, executor = db) {
+            const { total } = await executor.get('SELECT COUNT(*) AS total FROM users WHERE role = ?', [role]);
+            return total;
+        },
 
-    async create({ name, email, passwordHash }) {
-        const result = await this.db.run(
-            'INSERT INTO users (name, email, pass) VALUES (?, ?, ?)',
-            [name, email, passwordHash]
-        );
-        return { id: result.lastID, name, email };
-    }
-
-    async remove(id) {
-        return this.db.run('DELETE FROM users WHERE id = ?', [id]);
-    }
+        remove: (id, executor = db) => executor.run('DELETE FROM users WHERE id = ?', [id]),
+    };
 }
 
-module.exports = UserRepository;
+module.exports = { createUserModel };

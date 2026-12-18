@@ -1,71 +1,51 @@
-const AppError = require('../middlewares/appError');
-const { constants } = require('../config');
+const { HttpError } = require('../lib/errors');
+const { hashPassword, verifyPassword } = require('../lib/passwords');
+const { ROLES, PAYMENT_STATUS } = require('../config/constants');
+const { authorizePayment } = require('./paymentService');
+const logger = require('../lib/logger');
 
-// Checkout use-case orchestration. Coordinates the models/services inside a
-// single atomic transaction (Pattern 7): find-or-create user, enroll, create
-// payment, and write an audit log — all-or-nothing.
-class CheckoutService {
-    constructor({
-        db,
-        userRepo,
-        courseRepo,
-        enrollmentRepo,
-        paymentRepo,
-        auditRepo,
-        authService,
-        paymentService,
-        logger,
-    }) {
-        this.db = db;
-        this.userRepo = userRepo;
-        this.courseRepo = courseRepo;
-        this.enrollmentRepo = enrollmentRepo;
-        this.paymentRepo = paymentRepo;
-        this.auditRepo = auditRepo;
-        this.authService = authService;
-        this.paymentService = paymentService;
-        this.logger = logger;
+function createCheckoutService({ db, users, courses, enrollments, payments, auditLogs }) {
+    async function assertPassword(password, user) {
+        if (!(await verifyPassword(password, user.pass))) throw new HttpError(401, 'Credenciais inválidas');
     }
 
-    async processCheckout({ name, email, password, courseId, cardNumber }) {
-        const course = await this.courseRepo.findActiveById(courseId);
-        if (!course) {
-            throw new AppError('Curso não encontrado', 404);
-        }
+    return {
+        async checkout({ name, email, password, courseId, cardNumber }) {
+            const course = await courses.findActiveById(courseId);
+            if (!course) throw new HttpError(404, 'Curso não encontrado');
 
-        // Payment decision short-circuits before any write (a denied card
-        // creates no user, enrollment, or payment).
-        const status = this.paymentService.evaluateCard(cardNumber);
-        if (status === constants.DENIED_STATUS) {
-            throw new AppError('Pagamento recusado', 400);
-        }
+            // O scrypt roda fora da transação para não segurar a fila do banco.
+            const knownUser = await users.findByEmail(email);
+            if (knownUser) await assertPassword(password, knownUser);
+            const passwordHash = knownUser ? null : await hashPassword(password);
 
-        this.logger.info('Processando checkout', { card: cardNumber });
+            const status = authorizePayment(cardNumber);
+            logger.info(`Pagamento ${status} no cartão final ${cardNumber.slice(-4)}`);
+            if (status === PAYMENT_STATUS.DENIED) throw new HttpError(400, 'Pagamento recusado');
 
-        return this.db.transaction(async () => {
-            let user = await this.userRepo.findByEmail(email);
-            if (!user) {
-                if (!password) {
-                    throw new AppError('Bad Request', 400);
+            return db.transaction(async (tx) => {
+                const user = await users.findByEmail(email, tx);
+                // Conta criada por outra requisição depois da primeira consulta: a senha também vale para ela.
+                if (user && user.id !== knownUser?.id) await assertPassword(password, user);
+
+                const userId = user ? user.id : await users.create({
+                    name,
+                    email,
+                    passwordHash: passwordHash || await hashPassword(password),
+                    role: ROLES.STUDENT,
+                }, tx);
+
+                if (await enrollments.exists({ userId, courseId }, tx)) {
+                    throw new HttpError(409, 'Usuário já matriculado neste curso');
                 }
-                const passwordHash = this.authService.hashPassword(password);
-                user = await this.userRepo.create({ name, email, passwordHash });
-            }
 
-            const enrollment = await this.enrollmentRepo.create({
-                userId: user.id,
-                courseId: course.id,
+                const enrollmentId = await enrollments.create({ userId, courseId }, tx);
+                await payments.create({ enrollmentId, amount: course.price, status }, tx);
+                await auditLogs.record(`Checkout curso ${courseId} por ${userId}`, tx);
+                return enrollmentId;
             });
-            await this.paymentRepo.create({
-                enrollmentId: enrollment.id,
-                amount: course.price,
-                status,
-            });
-            await this.auditRepo.record(`Checkout curso ${course.id} por ${user.id}`);
-
-            return { enrollmentId: enrollment.id, paymentStatus: status };
-        });
-    }
+        },
+    };
 }
 
-module.exports = CheckoutService;
+module.exports = { createCheckoutService };

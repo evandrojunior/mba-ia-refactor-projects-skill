@@ -1,19 +1,22 @@
-const logger = require('../services/logger');
+const { HttpError } = require('../lib/errors');
+const logger = require('../lib/logger');
 
-// Centralized error handler (Pattern 9). Maps AppError.statusCode -> HTTP
-// status and returns a consistent JSON error body. Never leaks stack traces,
-// secrets, or raw driver details to clients.
-function errorHandler(err, req, res, next) {
-    const statusCode = err.statusCode || 500;
-    if (statusCode >= 500) {
-        logger.error(err.message || 'Erro interno', err);
+// eslint-disable-next-line no-unused-vars
+function errorHandler(error, req, res, next) {
+    let status = 500;
+    let message = 'Erro interno';
+
+    if (error instanceof HttpError) {
+        ({ status, message } = error);
+    } else if (error.status >= 400 && error.status < 500) {
+        // Erros do body parser e do roteador: a mensagem original pode repetir a entrada.
+        status = error.status;
+        message = 'Bad Request';
+    } else {
+        logger.error(error.stack);
     }
-    return res.status(statusCode).json({ error: err.message || 'Erro interno' });
+
+    res.status(status).type('text/plain').send(message);
 }
 
-// Fallback for unmatched routes.
-function notFound(req, res) {
-    return res.status(404).json({ error: 'Rota não encontrada' });
-}
-
-module.exports = { errorHandler, notFound };
+module.exports = { errorHandler };

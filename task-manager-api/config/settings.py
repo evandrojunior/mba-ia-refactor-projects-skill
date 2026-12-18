@@ -1,44 +1,36 @@
+"""Único ponto de leitura do ambiente."""
+import logging
 import os
 import secrets
 
-try:
-    from dotenv import load_dotenv
-    load_dotenv()
-except ImportError:
-    pass
+logger = logging.getLogger(__name__)
+
+DEFAULT_HOST = '127.0.0.1'
+DEFAULT_PORT = 5000
+DEFAULT_TOKEN_TTL_SECONDS = 3600
 
 
-class Settings:
-    """Application configuration loaded from environment variables.
+def load_settings():
+    secret_key = os.getenv('SECRET_KEY')
+    if not secret_key:
+        secret_key = secrets.token_urlsafe(32)
+        logger.warning('SECRET_KEY não definida: usando chave aleatória; '
+                       'os tokens deixam de valer quando a aplicação reinicia')
 
-    All secrets are read from the environment. Safe development defaults are
-    provided so the app boots without a .env file in local dev.
-    """
-
-    SECRET_KEY: str = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
-    # Lifetime (seconds) of issued auth tokens.
-    TOKEN_TTL_SECONDS: int = int(os.environ.get("TOKEN_TTL_SECONDS", "3600"))
-    DEBUG: bool = os.environ.get("FLASK_DEBUG", "false").lower() == "true"
-    DB_PATH: str = os.environ.get("DB_PATH", "tasks.db")
-    PORT: int = int(os.environ.get("PORT", "5000"))
-    HOST: str = os.environ.get("HOST", "127.0.0.1")
-
-    # SMTP (no hardcoded credentials)
-    SMTP_HOST: str = os.environ.get("SMTP_HOST", "smtp.gmail.com")
-    SMTP_PORT: int = int(os.environ.get("SMTP_PORT", "587"))
-    SMTP_USER: str = os.environ.get("SMTP_USER", "")
-    SMTP_PASSWORD: str = os.environ.get("SMTP_PASSWORD", "")
-
-    # Domain constants
-    VALID_STATUSES = ["pending", "in_progress", "done", "cancelled"]
-    VALID_ROLES = ["user", "admin", "manager"]
-    MAX_TITLE_LENGTH = 200
-    MIN_TITLE_LENGTH = 3
-    MIN_PASSWORD_LENGTH = 4
-    DEFAULT_PRIORITY = 3
-    DEFAULT_COLOR = "#000000"
-    HIGH_PRIORITY_THRESHOLD = 2
-    RECENT_ACTIVITY_DAYS = 7
+    return {
+        'SECRET_KEY': secret_key,
+        'SQLALCHEMY_DATABASE_URI': 'sqlite:///tasks.db',
+        'SQLALCHEMY_TRACK_MODIFICATIONS': False,
+        'TOKEN_TTL_SECONDS': int(os.getenv('TOKEN_TTL_SECONDS') or DEFAULT_TOKEN_TTL_SECONDS),
+        'HOST': os.getenv('HOST') or DEFAULT_HOST,
+        'PORT': int(os.getenv('PORT') or DEFAULT_PORT),
+        'DEBUG': os.getenv('FLASK_DEBUG') == '1',
+    }
 
 
-settings = Settings()
+def load_seed_passwords():
+    return {
+        'admin': os.getenv('SEED_ADMIN_PASSWORD') or None,
+        'user': os.getenv('SEED_USER_PASSWORD') or None,
+        'manager': os.getenv('SEED_MANAGER_PASSWORD') or None,
+    }

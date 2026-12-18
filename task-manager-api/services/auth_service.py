@@ -1,58 +1,34 @@
-"""Security service: issuance and verification of signed auth tokens.
+"""Emissão e verificação do token (HMAC com expiração, via itsdangerous)."""
+from itsdangerous import BadData, URLSafeTimedSerializer
 
-Tokens are HMAC-SHA256 signatures over a base64url JSON payload carrying
-identity (`sub`), `role`, issued-at (`iat`) and expiry (`exp`), signed with the
-`SECRET_KEY` read from the environment. There is no static shared token and no
-fixed default secret: the signature is compared in constant time and the token
-is rejected as soon as the clock reaches `exp`.
-"""
-import base64
-import hashlib
-import hmac
-import json
-import time
+from models.user import User
+from utils.errors import Forbidden, Unauthorized
 
-from config.settings import settings
+TOKEN_SALT = 'auth-token'
 
 
-def _sign(body: str) -> str:
-    return hmac.new(
-        settings.SECRET_KEY.encode(), body.encode(), hashlib.sha256
-    ).hexdigest()
+def _serializer(secret_key):
+    return URLSafeTimedSerializer(secret_key, salt=TOKEN_SALT)
 
 
-def create_token(user_id: int, role: str) -> str:
-    """Create a `body.signature` token with identity, role and expiry."""
-    now = int(time.time())
-    payload = {
-        "sub": user_id,
-        "role": role,
-        "iat": now,
-        "exp": now + settings.TOKEN_TTL_SECONDS,
-    }
-    body = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode()
-    return f"{body}.{_sign(body)}"
+def login(email, password, secret_key):
+    user = User.find_by_email(email)
+    if not user or not user.check_password(password):
+        raise Unauthorized('Credenciais inválidas')
+    if not user.active:
+        raise Forbidden('Usuário inativo')
+    return user, _serializer(secret_key).dumps({'sub': user.id})
 
 
-def verify_token(token: str):
-    """Verify signature and expiry of a token. Returns the payload or None."""
-    if not token or "." not in token:
-        return None
-    body, _, signature = token.partition(".")
-    # `compare_digest` only accepts ASCII `str`; comparing bytes keeps a
-    # non-ASCII signature on the 401 path instead of raising TypeError.
-    if not hmac.compare_digest(_sign(body).encode(), signature.encode()):
-        return None
+def user_from_token(token, secret_key, max_age):
+    """Devolve o usuário atual do banco; o papel nunca vem do token."""
+    if not token:
+        raise Unauthorized('Autenticação necessária')
     try:
-        payload = json.loads(base64.urlsafe_b64decode(body.encode()))
-    except (ValueError, TypeError, json.JSONDecodeError):
-        return None
-    if not isinstance(payload, dict):
-        return None
-    expires_at = payload.get("exp")
-    if not isinstance(expires_at, (int, float)) or isinstance(expires_at, bool):
-        return None
-    # `exp` is the instant the token stops being valid: reject once reached.
-    if expires_at <= time.time():
-        return None
-    return payload
+        claims = _serializer(secret_key).loads(token, max_age=max_age)
+    except BadData:
+        raise Unauthorized('Token inválido ou expirado') from None
+    user = User.find(claims['sub'])
+    if not user or not user.active:
+        raise Unauthorized('Token inválido ou expirado')
+    return user

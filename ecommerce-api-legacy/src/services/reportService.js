@@ -1,39 +1,24 @@
-const { constants } = require('../config');
+const { PAYMENT_STATUS } = require('../config/constants');
 
-// Financial report aggregation. Consumes the single JOIN produced by the model
-// layer and groups the flat rows in O(N) memory (Pattern 6). Preserves the
-// original response shape: [{ course, revenue, students: [{ student, paid }] }].
-class ReportService {
-    constructor(courseRepo) {
-        this.courseRepo = courseRepo;
-    }
+function createReportService({ reports }) {
+    return {
+        async financialReport() {
+            const byCourse = new Map();
 
-    async getFinancialReport() {
-        const rows = await this.courseRepo.findReportRows();
+            for (const row of await reports.listCourseEnrollments()) {
+                if (!byCourse.has(row.courseId)) {
+                    byCourse.set(row.courseId, { course: row.course, revenue: 0, students: [] });
+                }
+                if (row.enrollmentId === null) continue;
 
-        const byCourse = new Map();
-        for (const row of rows) {
-            let entry = byCourse.get(row.course_id);
-            if (!entry) {
-                entry = { course: row.course_title, revenue: 0, students: [] };
-                byCourse.set(row.course_id, entry);
+                const entry = byCourse.get(row.courseId);
+                if (row.status === PAYMENT_STATUS.PAID) entry.revenue += row.amount;
+                entry.students.push({ student: row.student, paid: row.amount ?? 0 });
             }
 
-            // A course with no enrollments yields one row with a null
-            // enrollment_id; skip it so `students` stays an empty list.
-            if (row.enrollment_id === null || row.enrollment_id === undefined) continue;
-
-            if (row.payment_status === constants.PAID_STATUS && row.paid_amount != null) {
-                entry.revenue += row.paid_amount;
-            }
-            entry.students.push({
-                student: row.student_name != null ? row.student_name : 'Unknown',
-                paid: row.paid_amount != null ? row.paid_amount : 0,
-            });
-        }
-
-        return Array.from(byCourse.values());
-    }
+            return [...byCourse.values()];
+        },
+    };
 }
 
-module.exports = ReportService;
+module.exports = { createReportService };

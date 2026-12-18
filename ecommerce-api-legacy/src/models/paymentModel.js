@@ -1,16 +1,10 @@
-// PaymentRepository (models layer).
-class PaymentRepository {
-    constructor(db) {
-        this.db = db;
-    }
-
-    async create({ enrollmentId, amount, status }) {
-        const result = await this.db.run(
+function createPaymentModel(db) {
+    return {
+        create: ({ enrollmentId, amount, status }, executor = db) => executor.run(
             'INSERT INTO payments (enrollment_id, amount, status) VALUES (?, ?, ?)',
-            [enrollmentId, amount, status]
-        );
-        return { id: result.lastID, enrollmentId, amount, status };
-    }
+            [enrollmentId, amount, status],
+        ),
+    };
 }
 
-module.exports = PaymentRepository;
+module.exports = { createPaymentModel };

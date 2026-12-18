@@ -1,15 +1,8 @@
-// AuditLogRepository (models layer).
-class AuditLogRepository {
-    constructor(db) {
-        this.db = db;
-    }
-
-    async record(action) {
-        return this.db.run(
-            "INSERT INTO audit_logs (action, created_at) VALUES (?, datetime('now'))",
-            [action]
-        );
-    }
+function createAuditLogModel(db) {
+    return {
+        record: (action, executor = db) =>
+            executor.run("INSERT INTO audit_logs (action, created_at) VALUES (?, datetime('now'))", [action]),
+    };
 }
 
-module.exports = AuditLogRepository;
+module.exports = { createAuditLogModel };
