@@ -289,7 +289,7 @@ literais antigos no código: 0 | avisos de deprecation: 0 | porta liberada
 - `code-smells-project`: um `loja.db` criado pela versão original mantém `admin123` como senha do admin (a skill não migra dados existentes). Apague o arquivo para recriar o banco.
 - `ecommerce-api-legacy`: `DELETE /api/users/:id` nunca chega a 200 com os dados do seed, porque toda conta tem matrícula e a única conta admin é o último admin. É consequência de duas recomendações juntas (não apagar usuário com histórico e proteger o último admin); documentada na saída da Fase 3.
 - `ecommerce-api-legacy`: rota inexistente responde HTML (padrão do Express, como no original).
-- Não verificado: instalação das dependências Python do zero, Python 3.9 (testei com 3.12; no 3.9 só passou `compileall`), corrida na rebaixa do último admin e expiração de token no `task-manager-api`, e rollback do checkout no meio de uma falha no `ecommerce-api-legacy`.
+- Não verificado: Python 3.9 (testei com 3.12; no 3.9 só passou `compileall`), corrida na rebaixa do último admin e expiração de token no `task-manager-api`, e rollback do checkout no meio de uma falha no `ecommerce-api-legacy`.
 
 ## Como Executar
 
