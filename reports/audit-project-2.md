@@ -27,7 +27,7 @@ CRITICAL: 6 | HIGH: 5 | MEDIUM: 2 | LOW: 4
 ## Findings
 
 ### [CRITICAL] Segredos e senhas no código (AP-01)
-File: `src/utils.js:1-7`; `src/AppManager.js:18`; `src/AppManager.js:68`; `api.http:11`; `api.http:22`
+File: `src/utils.js:1-7`; `src/AppManager.js:18`; `src/AppManager.js:68`; `api.http:10`; `api.http:22`
 Description: há senha de banco, chave de gateway `pk_live_…` e usuário SMTP no fonte. O seed grava a senha `'123'`, uma conta sem senha informada recebe `"123456"`, e `api.http` traz senhas literais.
 Impact: quem lê o repositório obtém credenciais com aparência de produção. Contas criadas sem senha ficam todas com uma senha conhecida.
 Recommendation:

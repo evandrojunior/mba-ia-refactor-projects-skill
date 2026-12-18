@@ -147,7 +147,7 @@ Recommendation:
   - R13.1 Criar `create_app()` com a configuração num módulo próprio, mantendo `python app.py` e `python seed.py`.
 
 ### [MEDIUM] APIs deprecated ou legadas (AP-17)
-File: ver a seção "APIs deprecated"
+File: models/category.py:11; models/task.py:15,16,52; models/user.py:14; routes/task_routes.py:31,42,51,67,72,117,122,158,188,195,215,227,285; routes/user_routes.py:29,94,136,155,172; routes/report_routes.py:35,42,45,71,105,133,192,213; seed.py:6
 Description: Uso de `datetime.utcnow()`, `Model.query.get()` e `Model.query`.
 Impact: Avisos no Python 3.12+ e remoção futura.
 Recommendation:

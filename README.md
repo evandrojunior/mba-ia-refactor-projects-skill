@@ -178,7 +178,7 @@ Cobre segredos e senhas no código (inclui seeds, valores padrão e exemplos), i
 
 ## Resultados
 
-Execução final: skill no commit `4ed599d`, modelo Sonnet, projetos limpos (código original, sem relatórios nem refatoração anteriores). Os relatórios da Fase 2 estão em `reports/` exatamente como a skill os imprimiu.
+Execução final: skill no commit `4ed599d`, modelo Sonnet, projetos limpos (código original, sem relatórios nem refatoração anteriores). Os relatórios da Fase 2 estão em `reports/`, como a skill os imprimiu, com duas correções manuais descritas mais abaixo.
 
 ### Relatórios de auditoria
 
@@ -233,7 +233,7 @@ A matriz de conformidade da própria skill fechou com todos os itens em PASS: 57
 
 O checklist vale para os três projetos. Como foi conferido (não confiei só no que a skill declarou):
 
-- **Fase 1 e 2:** comparei os números de arquivos e linhas e amostras de linhas citadas com o código original. Uma citação está errada: `reports/audit-project-2.md` cita `api.http:11` onde o correto é a linha 10. Mantive o relatório como a skill o gerou.
+- **Fase 1 e 2:** comparei os números de arquivos e linhas e amostras de linhas citadas com o código original. Os relatórios são a saída da Fase 2 com **duas correções manuais**, feitas depois da execução: em `audit-project-2.md`, `api.http:11` virou `api.http:10`; em `audit-project-3.md`, o campo `File:` da AP-17 dizia "ver a seção APIs deprecated" e passou a listar os arquivos e linhas que a própria seção já trazia.
 - **Fase 3, execução minha:** segui o README de cada projeto à risca, a partir de uma cópia limpa, em porta sorteada (logs abaixo).
 - **Revisão independente:** um segundo agente (Opus), que recebeu só enunciado, relatórios e código, conferiu os 151 itens `Rnn.n` e as três matrizes de acesso, e atacou as aplicações. Veredito: aprova, nenhum item reprovado.
 
