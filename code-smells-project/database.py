@@ -1,86 +1,95 @@
+"""Conexão por requisição, transações e schema."""
 import sqlite3
-import os
+from contextlib import contextmanager
 
-db_connection = None
-db_path = "loja.db"
+from flask import g
 
-def get_db():
-    global db_connection
-    if db_connection is None:
-        db_connection = sqlite3.connect(db_path, check_same_thread=False)
-        db_connection.row_factory = sqlite3.Row
-        cursor = db_connection.cursor()
+from constantes import PAPEL_CLIENTE, STATUS_PENDENTE
 
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS produtos (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                nome TEXT,
-                descricao TEXT,
-                preco REAL,
-                estoque INTEGER,
-                categoria TEXT,
-                ativo INTEGER DEFAULT 1,
-                criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        """)
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS usuarios (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                nome TEXT,
-                email TEXT,
-                senha TEXT,
-                tipo TEXT DEFAULT 'cliente',
-                criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        """)
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS pedidos (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                usuario_id INTEGER,
-                status TEXT DEFAULT 'pendente',
-                total REAL,
-                criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        """)
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS itens_pedido (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                pedido_id INTEGER,
-                produto_id INTEGER,
-                quantidade INTEGER,
-                preco_unitario REAL
-            )
-        """)
-        db_connection.commit()
+ESPERA_BLOQUEIO_SEGUNDOS = 30
 
-        cursor.execute("SELECT COUNT(*) FROM produtos")
-        if cursor.fetchone()[0] == 0:
-            produtos = [
-                ("Notebook Gamer", "Notebook potente para jogos", 5999.99, 10, "informatica"),
-                ("Mouse Wireless", "Mouse sem fio ergonômico", 89.90, 50, "informatica"),
-                ("Teclado Mecânico", "Teclado mecânico RGB", 299.90, 30, "informatica"),
-                ("Monitor 27''", "Monitor 27 polegadas 144hz", 1899.90, 15, "informatica"),
-                ("Headset Gamer", "Headset com microfone", 199.90, 25, "informatica"),
-                ("Cadeira Gamer", "Cadeira ergonômica", 1299.90, 8, "moveis"),
-                ("Webcam HD", "Webcam 1080p", 249.90, 20, "informatica"),
-                ("Hub USB", "Hub USB 3.0 7 portas", 79.90, 40, "informatica"),
-                ("SSD 1TB", "SSD NVMe 1TB", 449.90, 35, "informatica"),
-                ("Camiseta Dev", "Camiseta estampa código", 59.90, 100, "vestuario"),
-            ]
-            cursor.executemany(
-                "INSERT INTO produtos (nome, descricao, preco, estoque, categoria) VALUES (?, ?, ?, ?, ?)",
-                produtos
-            )
+SCHEMA = (
+    """
+    CREATE TABLE IF NOT EXISTS produtos (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        nome TEXT,
+        descricao TEXT,
+        preco REAL,
+        estoque INTEGER,
+        categoria TEXT,
+        ativo INTEGER DEFAULT 1,
+        criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """,
+    f"""
+    CREATE TABLE IF NOT EXISTS usuarios (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        nome TEXT,
+        email TEXT,
+        senha TEXT,
+        tipo TEXT DEFAULT '{PAPEL_CLIENTE}',
+        criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """,
+    f"""
+    CREATE TABLE IF NOT EXISTS pedidos (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        usuario_id INTEGER REFERENCES usuarios(id),
+        status TEXT DEFAULT '{STATUS_PENDENTE}',
+        total REAL,
+        criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS itens_pedido (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        pedido_id INTEGER REFERENCES pedidos(id),
+        produto_id INTEGER REFERENCES produtos(id),
+        quantidade INTEGER,
+        preco_unitario REAL
+    )
+    """,
+)
 
-            usuarios = [
-                ("Admin", "admin@loja.com", "admin123", "admin"),
-                ("João Silva", "joao@email.com", "123456", "cliente"),
-                ("Maria Santos", "maria@email.com", "senha123", "cliente"),
-            ]
-            cursor.executemany(
-                "INSERT INTO usuarios (nome, email, senha, tipo) VALUES (?, ?, ?, ?)",
-                usuarios
-            )
-            db_connection.commit()
 
-    return db_connection
+class Database:
+    def __init__(self, path):
+        self._path = path
+
+    def init_app(self, app):
+        app.teardown_appcontext(self._fechar)
+
+    def connection(self):
+        if "db" not in g:
+            # isolation_level=None: cada comando é confirmado sozinho, salvo dentro de transaction()
+            conn = sqlite3.connect(self._path, timeout=ESPERA_BLOQUEIO_SEGUNDOS, isolation_level=None)
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA foreign_keys = ON")
+            g.db = conn
+        return g.db
+
+    def execute(self, sql, params=()):
+        return self.connection().execute(sql, params)
+
+    @contextmanager
+    def transaction(self):
+        conn = self.connection()
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            yield
+            conn.execute("COMMIT")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+
+    def criar_schema(self):
+        for comando in SCHEMA:
+            self.execute(comando)
+
+    def ping(self):
+        self.execute("SELECT 1")
+
+    def _fechar(self, _erro=None):
+        conn = g.pop("db", None)
+        if conn is not None:
+            conn.close()
